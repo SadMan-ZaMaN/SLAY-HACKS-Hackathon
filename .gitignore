@@ -1,0 +1,30 @@
+# Personal learning notes (never committed)
+learn/
+
+# Private research notes
+claudeConvo.txt
+hackathon.txt
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Local databases
+*.db
+*.sqlite3
+
+# OS
+.DS_Store
+Thumbs.db
