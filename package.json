@@ -1,0 +1,17 @@
+{
+  "name": "linesathi",
+  "private": true,
+  "description": "Run the whole app from the project root: npm run dev",
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names api,web --prefix-colors yellow,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "cd backend && .venv\\Scripts\\uvicorn app.main:app --reload --reload-dir app --port 8000",
+    "dev:web": "npm --prefix frontend run dev",
+    "test": "cd backend && .venv\\Scripts\\pytest -q",
+    "build": "npm --prefix frontend run build",
+    "setup": "npm run setup:api && npm install && npm --prefix frontend install",
+    "setup:api": "cd backend && python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
