@@ -1,0 +1,208 @@
+"""Line balancing optimizer: who should sit where today.
+
+We describe the problem to Google OR-Tools' CP-SAT solver as
+  variables   - what share of each worker's hour goes to each operation,
+  constraints - the rules a real line must follow,
+  objective   - the goal: make the slowest operation as fast as possible,
+and the solver searches for the best values. See learn/02-optimization-concepts.md.
+
+It solves in three rounds:
+  1. Find the highest possible output.
+  2. Find the fewest moves that keep output within `output_tolerance` of that.
+  3. With that many moves, get the highest output again.
+Round 2 matters because a supervisor would rather make 4 moves for 140/hr
+than 25 moves for 141/hr.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+from ortools.sat.python import cp_model
+from pydantic import BaseModel, Field
+
+from app.domain import Line, LinePlan, MachineType, Style
+from app.line_math import (
+    MINUTES_PER_HOUR,
+    Move,
+    PlanMetrics,
+    PlanRules,
+    evaluate_plan,
+    list_moves,
+    validate_plan,
+)
+
+STEPS_PER_HOUR = 20  # shares are chosen in 5% steps, which a supervisor can actually follow
+SCALE = 100  # capacities are counted in hundredths of a piece, because the solver only uses whole numbers
+
+
+class BalanceSettings(PlanRules):
+    """The plan rules (inherited from PlanRules) plus settings for the solver."""
+
+    max_moves: int | None = Field(default=None, ge=0, description="Limit on how many workers may change jobs.")
+    output_tolerance: float = Field(default=0.01, ge=0, lt=1, description="Output we give up to save moves (0.01 = 1%).")
+    time_limit_seconds: float = Field(default=2.0, gt=0, description="Time limit for each of the three rounds.")
+
+
+class BalanceResult(BaseModel):
+    plan: LinePlan
+    metrics: PlanMetrics
+    moves: list[Move]
+    status: str  # "optimal" if the solver proved it's the best, "feasible" if it ran out of time first
+    solve_seconds: float
+
+
+class NoFeasiblePlan(Exception):
+    """Raised when no arrangement of the present workers can run the line."""
+
+
+def balance_line(
+    style: Style,
+    line: Line,
+    absent: set[str] = frozenset(),
+    base_plan: LinePlan | None = None,
+    settings: BalanceSettings = BalanceSettings(),
+) -> BalanceResult:
+    started = time.perf_counter()
+    base = base_plan or line.standard_plan
+    present = [w for w in line.workers if w.id not in absent]
+    operations = {op.id: op for op in style.operations}
+
+    uncovered = [
+        op.name for op in style.operations if not any(w.skills.get(op.id, 0) > 0 for w in present)
+    ]
+    if uncovered:
+        raise NoFeasiblePlan("Nobody present is trained for: " + ", ".join(uncovered))
+
+    model = cp_model.CpModel()
+    min_steps = max(1, math.ceil(settings.min_share * STEPS_PER_HOUR))
+
+    # --- Variables -----------------------------------------------------------
+    # steps[w, o]: how many 5% steps of worker w's hour go to operation o (0 to 20).
+    # uses[w, o]:  True if worker w works on operation o at all.
+    steps: dict[tuple[str, int], cp_model.IntVar] = {}
+    uses: dict[tuple[str, int], cp_model.IntVar] = {}
+    for w in present:
+        for op_id, efficiency in w.skills.items():
+            if efficiency <= 0 or op_id not in operations:
+                continue
+            s = model.new_int_var(0, STEPS_PER_HOUR, f"steps_{w.id}_{op_id}")
+            u = model.new_bool_var(f"uses_{w.id}_{op_id}")
+            model.add(s >= min_steps).only_enforce_if(u)
+            model.add(s == 0).only_enforce_if(~u)
+            steps[w.id, op_id] = s
+            uses[w.id, op_id] = u
+
+    # --- Constraints on each worker --------------------------------------------
+    machine_users: dict[MachineType, list[cp_model.IntVar]] = {}
+    for w in present:
+        mine = [op_id for (wid, op_id) in steps if wid == w.id]
+        # Nobody works more than one hour per hour.
+        model.add(sum(steps[w.id, o] for o in mine) <= STEPS_PER_HOUR)
+        # At most a few different jobs each.
+        model.add(sum(uses[w.id, o] for o in mine) <= settings.max_operations_per_worker)
+        # Two jobs of one worker must be close together on the line.
+        for i, a in enumerate(mine):
+            for b in mine[i + 1 :]:
+                if abs(a - b) > settings.max_distance:
+                    model.add(uses[w.id, a] + uses[w.id, b] <= 1)
+
+        # A worker occupies one machine of each type they use (manual work needs none).
+        # Two jobs on two different machine types means two machines, which the
+        # machine count below has to allow. Same rule as validate_plan().
+        machine_of = {o: operations[o].machine for o in mine if operations[o].machine != MachineType.MNL}
+        sits_at = {m: model.new_bool_var(f"machine_{w.id}_{m.value}") for m in set(machine_of.values())}
+        for o, m in machine_of.items():
+            model.add_implication(uses[w.id, o], sits_at[m])
+        for m, var in sits_at.items():
+            machine_users.setdefault(m, []).append(var)
+
+    # The line can't use more machines of a type than it has.
+    for m, users in machine_users.items():
+        model.add(sum(users) <= line.machines.get(m, 0))
+
+    # --- Output: the slowest operation ------------------------------------------
+    # One step of a worker on an operation produces
+    #   (60 / 20) * efficiency / SMV pieces per hour, stored x100 as a whole number.
+    output = model.new_int_var(0, 10_000 * SCALE, "output_x100")
+    for op in style.operations:
+        terms = []
+        for w in present:
+            if (w.id, op.id) in steps:
+                coefficient = round(SCALE * (MINUTES_PER_HOUR / STEPS_PER_HOUR) * w.skills[op.id] / op.smv)
+                terms.append(coefficient * steps[w.id, op.id])
+        model.add(sum(terms) >= output)
+
+    # --- Moves: a worker has moved if they gain a job or drop one of their usual jobs ---
+    moved = {}
+    for w in present:
+        base_jobs = set(base.allocations.get(w.id, {}))
+        mine = [o for (wid, o) in uses if wid == w.id]
+        new_jobs = [uses[w.id, o] for o in mine if o not in base_jobs]
+        kept_jobs = [uses[w.id, o] for o in mine if o in base_jobs]
+        dropped_untrained = base_jobs - set(mine)  # a usual job they can no longer do counts as a move
+        moved[w.id] = model.new_bool_var(f"moved_{w.id}")
+        for u in new_jobs:
+            model.add_implication(u, moved[w.id])
+        for u in kept_jobs:
+            model.add_implication(~u, moved[w.id])
+        if dropped_untrained:
+            model.add(moved[w.id] == 1)
+    total_moves = sum(moved.values())
+    if settings.max_moves is not None:
+        model.add(total_moves <= settings.max_moves)
+    total_steps = sum(steps.values())  # used only to break ties, see round 3
+
+    # --- Solve in three rounds --------------------------------------------------
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = settings.time_limit_seconds
+    solver.parameters.num_workers = 8
+    statuses = []
+
+    def solve() -> None:
+        status = solver.solve(model)
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            raise NoFeasiblePlan(f"Solver found no plan (status {solver.status_name(status)})")
+        statuses.append(status)
+        # Start the next round from this answer, so it never gets worse.
+        model.clear_hints()
+        for var in list(steps.values()) + list(uses.values()) + list(moved.values()):
+            model.add_hint(var, solver.value(var))
+
+    model.maximize(output)  # round 1: the highest output possible
+    solve()
+    best_output = solver.value(output)
+
+    # Round 2: the fewest moves that keep output within the tolerance.
+    model.add(output >= math.floor(best_output * (1 - settings.output_tolerance)))
+    model.minimize(total_moves)
+    solve()
+
+    # Round 3: with that many moves, the highest output again. Ties are broken by
+    # keeping people busy: total_steps is at most 20 per worker (under 1,000 for any
+    # real line), so multiplying output by 1,000 means output always wins and
+    # total_steps only decides between plans with equal output.
+    model.add(total_moves <= solver.value(total_moves))
+    model.maximize(output * 1_000 + total_steps)
+    solve()
+
+    # --- Turn the answer back into a plan ---------------------------------------
+    allocations: dict[str, dict[int, float]] = {}
+    for (wid, op_id), s in steps.items():
+        value = solver.value(s)
+        if value > 0:
+            allocations.setdefault(wid, {})[op_id] = value / STEPS_PER_HOUR
+    plan = LinePlan(allocations={w.id: allocations[w.id] for w in present if w.id in allocations})
+
+    problems = validate_plan(style, line, plan, settings)
+    if problems:  # should never happen: the solver follows the same rules
+        raise RuntimeError("Optimizer produced an invalid plan: " + "; ".join(problems))
+
+    return BalanceResult(
+        plan=plan,
+        metrics=evaluate_plan(style, line, plan),
+        moves=list_moves(line, base, plan, absent),
+        status="optimal" if all(s == cp_model.OPTIMAL for s in statuses) else "feasible",
+        solve_seconds=round(time.perf_counter() - started, 2),
+    )

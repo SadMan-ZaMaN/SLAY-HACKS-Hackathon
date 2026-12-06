@@ -29,6 +29,7 @@ NAMES = [
 ]
 
 HELPER_MACHINES = {MachineType.MNL, MachineType.IRON}
+SPECIALIST_MACHINES = {MachineType.BH, MachineType.BA}
 CROSS_TRAIN_MACHINES = [MachineType.SNL, MachineType.OL, MachineType.FL]
 SPARE_MACHINES = {MachineType.SNL: 1}
 
@@ -42,8 +43,14 @@ def make_skills(rng: random.Random, home: Operation, style: Style) -> tuple[Role
     is_helper = home.machine in HELPER_MACHINES
     role = Role.HELPER if is_helper else Role.OPERATOR
 
-    # Base efficiency: how fast this person is in general.
-    base = clip(rng.gauss(0.80, 0.08), 0.55, 0.98) if is_helper else clip(rng.gauss(0.72, 0.10), 0.45, 0.95)
+    # Base efficiency: how fast this person is in general. Operators of special
+    # machines (button hole, button attach) are usually experienced specialists.
+    if is_helper:
+        base = clip(rng.gauss(0.80, 0.08), 0.55, 0.98)
+    elif home.machine in SPECIALIST_MACHINES:
+        base = clip(rng.gauss(0.88, 0.04), 0.80, 0.97)
+    else:
+        base = clip(rng.gauss(0.72, 0.10), 0.45, 0.95)
 
     # Some operators can also run a second machine type, more slowly.
     second_machine = None

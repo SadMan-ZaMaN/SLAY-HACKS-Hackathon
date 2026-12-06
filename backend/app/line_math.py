@@ -12,12 +12,26 @@ Key formulas (see learn/01-domain-concepts.md):
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.domain import Line, LinePlan, MachineType, Style
 
 MINUTES_PER_HOUR = 60
 _TOLERANCE = 1e-6
+
+
+class PlanRules(BaseModel):
+    """Practical rules every plan must follow, on top of hours, skills and machines.
+
+    Defined once here and used by validate_plan(), the optimizer and the quick
+    fix, so all three always agree on what a valid plan is.
+    """
+
+    max_operations_per_worker: int = Field(default=2, ge=1)
+    min_share: float = Field(default=0.10, gt=0, le=1, description="Smallest share of an hour worth assigning.")
+    max_distance: int = Field(
+        default=6, ge=0, description="How far apart in sewing order two jobs of one worker may be, so nobody walks across the line."
+    )
 
 
 class OperationCapacity(BaseModel):
@@ -84,6 +98,31 @@ def evaluate_plan(style: Style, line: Line, plan: LinePlan) -> PlanMetrics:
     )
 
 
+class Move(BaseModel):
+    """One instruction for the supervisor: this worker's jobs change."""
+
+    worker_id: str
+    worker_name: str
+    before: dict[int, float]
+    after: dict[int, float]
+
+
+def list_moves(line: Line, base: LinePlan, plan: LinePlan, absent: set[str]) -> list[Move]:
+    """Present workers whose set of jobs changed, in worker order.
+
+    A change of share on the same jobs is not a move: nobody has to get up.
+    """
+    moves = []
+    for w in line.workers:
+        if w.id in absent:
+            continue
+        before = base.allocations.get(w.id, {})
+        after = plan.allocations.get(w.id, {})
+        if set(before) != set(after):
+            moves.append(Move(worker_id=w.id, worker_name=w.name, before=before, after=after))
+    return moves
+
+
 def without_workers(plan: LinePlan, absent: set[str]) -> LinePlan:
     """The same plan with absent workers removed, before anyone is moved."""
     return LinePlan(
@@ -91,7 +130,7 @@ def without_workers(plan: LinePlan, absent: set[str]) -> LinePlan:
     )
 
 
-def validate_plan(style: Style, line: Line, plan: LinePlan) -> list[str]:
+def validate_plan(style: Style, line: Line, plan: LinePlan, rules: PlanRules = PlanRules()) -> list[str]:
     """Return every rule the plan breaks. An empty list means the plan is valid."""
     problems: list[str] = []
     worker_ids = {w.id for w in line.workers}
@@ -107,6 +146,13 @@ def validate_plan(style: Style, line: Line, plan: LinePlan) -> list[str]:
         total_share = sum(tasks.values())
         if total_share > 1 + _TOLERANCE:
             problems.append(f"{worker_id}: assigned {total_share:.2f} of an hour, more than 1")
+        if len(tasks) > rules.max_operations_per_worker:
+            problems.append(f"{worker_id}: {len(tasks)} jobs, more than {rules.max_operations_per_worker}")
+        job_ids = sorted(tasks)
+        if job_ids and job_ids[-1] - job_ids[0] > rules.max_distance:
+            problems.append(
+                f"{worker_id}: jobs {job_ids[0]} and {job_ids[-1]} are more than {rules.max_distance} apart on the line"
+            )
 
         for op_id, share in tasks.items():
             if op_id not in op_ids:
@@ -114,6 +160,8 @@ def validate_plan(style: Style, line: Line, plan: LinePlan) -> list[str]:
                 continue
             if not 0 < share <= 1:
                 problems.append(f"{worker_id}: share {share} on operation {op_id} must be above 0 and at most 1")
+            elif share < rules.min_share - _TOLERANCE:
+                problems.append(f"{worker_id}: share {share:.2f} on operation {op_id} is below the minimum {rules.min_share}")
             if worker.skills.get(op_id, 0) <= 0:
                 problems.append(f"{worker_id}: not trained for operation {op_id}")
             machine = style.operation(op_id).machine

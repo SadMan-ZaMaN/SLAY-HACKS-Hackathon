@@ -7,7 +7,7 @@ efficient on everything, so the answers can be checked by hand.
 import pytest
 
 from app.domain import Line, LinePlan, MachineType, Operation, Role, Style, Worker
-from app.line_math import evaluate_plan, line_efficiency, validate_plan, without_workers
+from app.line_math import PlanRules, evaluate_plan, line_efficiency, validate_plan, without_workers
 
 
 @pytest.fixture
@@ -89,6 +89,21 @@ def test_line_efficiency_example_from_the_notes():
 
 def test_line_efficiency_with_no_workers_is_zero():
     assert line_efficiency(0, 10, 0) == 0
+
+
+def test_validation_enforces_the_practical_rules(style, line):
+    rules = PlanRules(max_operations_per_worker=2, min_share=0.10, max_distance=2)
+    bad = LinePlan(
+        allocations={
+            "W1": {1: 0.3, 2: 0.3, 3: 0.3},  # three jobs
+            "W2": {1: 0.5, 4: 0.5},  # jobs 1 and 4 are 3 apart
+            "W3": {3: 0.95, 4: 0.05},  # 5% is below the minimum share
+        }
+    )
+    problems = validate_plan(style, line, bad, rules)
+    assert any("W1: 3 jobs" in p for p in problems)
+    assert any("W2: jobs 1 and 4 are more than 2 apart" in p for p in problems)
+    assert any("W3: share 0.05 on operation 4 is below the minimum" in p for p in problems)
 
 
 def test_validation_catches_overbooked_untrained_and_missing_machines(style, line):
