@@ -1,0 +1,127 @@
+/* VOICE   work: a tool a line supervisor opens at 8 AM, calm and exact, like a well-set printed report
+   IDEA    the sewing line itself: stations in a row, each as tall as what it can make
+   PICTURE the line profile, 33 columns in sewing order with a level line at today's output
+   COLOUR  warm paper, ink-brown text, taupe bars; rust only where something is wrong
+   TYPE    Instrument Serif for numbers and headings, Instrument Sans for everything you read
+   LAYOUT  one centred column: result, four figures, the line, then moves beside attendance;
+           phone: the same order, with a slim result bar while scrolling the list */
+
+@import "tailwindcss";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource/instrument-serif";
+@import "@fontsource/instrument-serif/400-italic.css";
+
+@theme {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+
+  /* Paper and ink. Every text pair is at least 4.5:1 in both modes. */
+  --color-ground: light-dark(#f6f3ec, #171512);
+  --color-wash: light-dark(#efe9de, #211e1a); /* hover and loading placeholders */
+  --color-hairline: light-dark(#e2dbcd, #2e2a24);
+  --color-ink: light-dark(#221d17, #ede7dc);
+  --color-muted: light-dark(#6b6358, #a59c8e);
+
+  /* The line profile */
+  --color-grid: light-dark(#ebe5d9, #221f1b);
+  --color-used: light-dark(#c9bfae, #5b5348);
+  --color-spare: light-dark(#e7e0d2, #2b2722);
+
+  /* Rust: only for "something is wrong here" (slowest step, absent, the line stops) */
+  --color-alert: light-dark(#b4532a, #e2774a);
+  --color-alert-ink: light-dark(#9c4220, #ec8c63);
+  --color-alert-soft: light-dark(#f1e3d7, #33241b);
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "kern";
+}
+
+::selection {
+  background: var(--color-alert-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* The moves slider: a native range input with a thin ink track */
+.range {
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  background: transparent;
+  cursor: pointer;
+}
+.range:focus-visible {
+  outline: none;
+}
+.range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right, var(--color-ink) var(--fill), var(--color-hairline) var(--fill));
+}
+.range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -7px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  box-shadow: 0 0 0 4px var(--color-ground);
+  transition: transform 150ms ease-out;
+}
+.range:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+.range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 4px var(--color-ground),
+    0 0 0 6px var(--color-ink);
+}
+.range::-moz-range-track {
+  height: 2px;
+  background: var(--color-hairline);
+}
+.range::-moz-range-progress {
+  height: 2px;
+  background: var(--color-ink);
+}
+.range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink);
+  box-shadow: 0 0 0 4px var(--color-ground);
+}
+
+/* A scroll area with more below: fade the last few lines instead of cutting through them */
+.fade-bottom {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

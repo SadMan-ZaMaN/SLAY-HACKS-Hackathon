@@ -1,0 +1,19 @@
+/** Pieces per hour as a whole number: 136.88 -> "137". */
+export const perHour = (n: number) => Math.round(n).toLocaleString("en");
+
+/** A fraction as a percentage: 0.547 -> "55%". */
+export const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
+
+/** "Rahima", "Rahima and Karim", "Rahima, Karim and Shirin". */
+export function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** "1 move", "7 moves". */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Today's date in the user's local time, e.g. "Monday 7 December". */
+export function todayLabel(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(date);
+}

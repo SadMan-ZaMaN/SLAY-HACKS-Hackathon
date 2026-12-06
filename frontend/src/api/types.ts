@@ -1,0 +1,16 @@
+// Friendly names for the types generated from the backend (schema.ts).
+// Regenerate schema.ts with `npm run gen:api` whenever the backend API changes.
+import type { components } from "./schema";
+
+type Schemas = components["schemas"];
+
+export type Style = Schemas["Style"];
+export type Operation = Schemas["Operation"];
+export type Line = Schemas["Line"];
+export type Worker = Schemas["Worker"];
+export type LineOverview = Schemas["LineOverview"];
+export type PlanRequest = Schemas["PlanRequest"];
+export type PlanResponse = Schemas["PlanResponse"];
+export type PlanMetrics = Schemas["PlanMetrics"];
+export type OperationCapacity = Schemas["OperationCapacity"];
+export type Move = Schemas["Move"];
