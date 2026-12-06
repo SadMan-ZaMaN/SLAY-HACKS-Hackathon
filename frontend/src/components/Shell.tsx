@@ -7,10 +7,13 @@ const COLUMN = "mx-auto w-full max-w-[1160px] px-5 sm:px-8 lg:px-12";
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
-      <header className="border-b border-hairline">
+      <header className="border-b border-hairline bg-ground">
         <div className={`${COLUMN} flex h-16 items-center gap-8`}>
-          <a href="/" className="font-serif text-[26px] leading-none tracking-[-0.01em] italic">
-            LineSathi
+          <a href="/" className="flex items-baseline gap-2.5 leading-none">
+            <span className="text-[21px] font-bold tracking-[-0.01em] font-stretch-[85%]">LineSathi</span>
+            <span lang="bn" className="text-base font-medium text-muted">
+              লাইনসাথী
+            </span>
           </a>
           <nav aria-label="Main" className="text-sm">
             <a href="/" aria-current="page" className="text-ink">

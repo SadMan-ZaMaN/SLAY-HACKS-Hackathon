@@ -59,10 +59,10 @@ export function OutputComparison({ response, absentCount, view, onSelect }: Prop
             onClick={() => onSelect(row.key)}
             className={`group min-w-0 cursor-pointer py-4 text-left lg:py-5 ${CELL[i]}`}
           >
-            <span className={`block text-sm ${selected ? "font-medium text-ink" : "text-muted"}`}>{row.label}</span>
+            <span className={`block text-[15px] ${selected ? "font-semibold text-ink" : "text-muted"}`}>{row.label}</span>
             <span className="mt-2 flex items-baseline gap-1">
               <span
-                className={`font-serif text-[44px] leading-none tabular-nums decoration-2 underline-offset-[10px] transition-[text-decoration-color] lg:text-[56px] ${
+                className={`font-mono text-[34px] leading-none font-medium tracking-[-0.05em] decoration-2 underline-offset-[10px] transition-[text-decoration-color] lg:text-[42px] ${
                   stops ? "text-alert-ink" : ""
                 } ${selected ? "underline decoration-current" : "underline decoration-transparent group-hover:decoration-hairline"}`}
               >

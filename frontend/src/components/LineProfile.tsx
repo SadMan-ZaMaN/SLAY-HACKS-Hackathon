@@ -48,13 +48,13 @@ export function LineProfile({ title, metrics, style, workerName, yMax }: Props) 
     <figure className="min-w-0">
       <figcaption className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div>
-          <h2 className="font-serif text-[32px] leading-tight tracking-[-0.01em]">{title}</h2>
+          <h2 className="heading">{title}</h2>
           <p className="text-sm text-muted">Choose a figure above to compare plans. Point at a column to read it.</p>
         </div>
         <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-muted" aria-label="Legend">
-          <li className="flex items-center gap-2"><span className="size-2.5 rounded-[2px] bg-used" />Used by the line</li>
-          <li className="flex items-center gap-2"><span className="size-2.5 rounded-[2px] bg-spare" />Spare</li>
-          <li className="flex items-center gap-2"><span className="size-2.5 rounded-[2px] bg-alert" />Slowest step</li>
+          <li className="flex items-center gap-2"><span className="size-2.5 bg-used" />Used by the line</li>
+          <li className="flex items-center gap-2"><span className="size-2.5 border-[1.5px] border-dashed border-spare-line" />Spare</li>
+          <li className="flex items-center gap-2"><span className="size-2.5 bg-alert" />Slowest step</li>
         </ul>
       </figcaption>
 
@@ -72,12 +72,26 @@ export function LineProfile({ title, metrics, style, workerName, yMax }: Props) 
         {/* Scale */}
         {ticksUpTo(yMax).map((tick) => (
           <div key={tick} className="absolute inset-x-0 flex items-center" style={{ bottom: pct(tick) }}>
-            <span className="w-10 shrink-0 translate-y-1/2 text-xs tabular-nums text-muted">{tick}</span>
+            <span className="w-10 shrink-0 translate-y-1/2 font-mono text-[11px] text-muted">{tick}</span>
             <span className="h-px flex-1 bg-grid" />
           </div>
         ))}
 
-        {/* Columns */}
+        {/* Tape-measure scale: a short tick every 10 shirts, a longer one every 50 */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-y-0 left-7 w-3"
+          style={{
+            backgroundImage: [50, 10]
+              .map((step) => `repeating-linear-gradient(to top, var(--color-muted) 0 1px, transparent 1px calc(100% / ${yMax / step}))`)
+              .join(", "),
+            backgroundSize: "12px 100%, 6px 100%",
+            backgroundPosition: "right, right",
+            backgroundRepeat: "no-repeat",
+          }}
+        />
+
+        {/* Columns. Spare capacity is drawn as a dashed outline, like a pattern piece. */}
         <div className="absolute inset-y-0 right-0 left-10 flex items-end justify-between gap-[2px] sm:gap-[3px]">
           {caps.map((cap, i) => {
             const isBottleneck = i === bottleneck;
@@ -91,9 +105,12 @@ export function LineProfile({ title, metrics, style, workerName, yMax }: Props) 
                 style={{ opacity: dimmed ? 0.35 : 1 }}
                 onMouseEnter={() => setActive(i)}
               >
-                <div className="rounded-t-[2px] bg-spare transition-[height] duration-500 ease-out" style={{ height: pct(spare) }} />
                 <div
-                  className={`transition-[height] duration-500 ease-out ${isBottleneck ? "bg-alert" : "bg-used"} ${spare > 0.5 ? "" : "rounded-t-[2px]"}`}
+                  className={`transition-[height] duration-500 ease-out ${spare > 0.5 ? "border-[1.5px] border-b-0 border-dashed border-spare-line" : ""}`}
+                  style={{ height: pct(spare) }}
+                />
+                <div
+                  className={`transition-[height] duration-500 ease-out ${isBottleneck ? "bg-alert" : "bg-used"}`}
                   style={{ height: pct(used) }}
                 />
                 {cap.capacity === 0 && <div className="h-1 bg-alert" />}
@@ -104,9 +121,9 @@ export function LineProfile({ title, metrics, style, workerName, yMax }: Props) 
 
         {/* Level line: what the whole line makes */}
         <div className="pointer-events-none absolute right-0 left-10 transition-[bottom] duration-500 ease-out" style={{ bottom: pct(output) }}>
-          <div className="h-[1.5px] bg-ink" />
-          <span className="absolute right-0 bottom-1 bg-ground px-2 font-serif text-[18px] whitespace-nowrap italic">
-            line makes {perHour(output)} an hour
+          <div className="border-t-[1.5px] border-dashed border-ink" />
+          <span className="absolute right-0 bottom-1.5 bg-ground px-2 text-[15px] font-semibold whitespace-nowrap">
+            Line makes {perHour(output)} an hour
           </span>
         </div>
       </div>

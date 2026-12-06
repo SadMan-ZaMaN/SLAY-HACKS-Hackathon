@@ -24,10 +24,10 @@ export function MovesPanel({ moves, style, unlimitedMoves, maxMoves, onMaxMovesC
   return (
     <section aria-labelledby="moves-title" aria-busy={loading}>
       <div className="flex items-baseline justify-between gap-4">
-        <h2 id="moves-title" className="font-serif text-[32px] leading-tight tracking-[-0.01em]">
+        <h2 id="moves-title" className="heading">
           Moves for today
         </h2>
-        <span className="text-sm text-muted">{loading ? <span className="italic">Recalculating…</span> : plural(moves.length, "move")}</span>
+        <span className="font-mono text-[13px] text-muted">{loading ? "Recalculating…" : plural(moves.length, "move")}</span>
       </div>
       <p className="mt-1 text-sm text-muted">In walking order. Percentages are shares of each person's hour.</p>
 
@@ -36,12 +36,12 @@ export function MovesPanel({ moves, style, unlimitedMoves, maxMoves, onMaxMovesC
       )}
 
       {instructions.length === 0 ? (
-        <p className="mt-6 font-serif text-[22px] text-muted italic">Everyone stays in their usual seat.</p>
+        <p className="mt-6 text-lg text-muted">Everyone stays in their usual seat.</p>
       ) : (
         <ol className={`transition-opacity duration-200 ${loading ? "opacity-50" : ""}`}>
           {instructions.map((m, i) => (
             <li key={m.workerId} className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-baseline border-b border-hairline py-4">
-              <span className="font-serif text-[24px] leading-none tabular-nums text-muted" aria-hidden="true">
+              <span className="font-mono text-[18px] leading-none font-medium text-muted" aria-hidden="true">
                 {i + 1}
               </span>
               <div className="min-w-0">
@@ -58,7 +58,7 @@ export function MovesPanel({ moves, style, unlimitedMoves, maxMoves, onMaxMovesC
                         {opName(job.operationId)}
                         {!job.isNew && <span className="ml-1.5 text-[13px]">usual</span>}
                       </span>
-                      <span className="tabular-nums">{percent(job.share)}</span>
+                      <span className="font-mono text-sm">{percent(job.share)}</span>
                     </li>
                   ))}
                 </ul>

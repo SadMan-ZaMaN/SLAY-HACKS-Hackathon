@@ -21,7 +21,7 @@ export function AttendanceList({ workers, usualJob, absent, onToggle, onEveryone
   return (
     <section aria-labelledby="attendance-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="attendance-title" className="font-serif text-[32px] leading-tight tracking-[-0.01em]">
+        <h2 id="attendance-title" className="heading">
           Who's in
         </h2>
         <p className="text-sm text-muted">

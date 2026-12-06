@@ -163,10 +163,10 @@ export function MorningPlan() {
             response && (
               <div className="flex items-baseline justify-between gap-4">
                 <p>
-                  <span className="font-serif text-[34px] leading-none tabular-nums">{perHour(response.optimized.metrics.output_per_hour)}</span>{" "}
-                  <span className="font-serif text-lg italic">shirts an hour</span>
+                  <span className="font-mono text-[30px] leading-none font-medium tracking-[-0.05em]">{perHour(response.optimized.metrics.output_per_hour)}</span>{" "}
+                  <span className="font-medium">shirts an hour</span>
                 </p>
-                <p className="text-sm text-muted">{loading ? <span className="italic">Recalculating…</span> : plural(response.optimized.moves.length, "move")}</p>
+                <p className="font-mono text-[13px] text-muted">{loading ? "Recalculating…" : plural(response.optimized.moves.length, "move")}</p>
               </div>
             )
           )}
@@ -217,15 +217,15 @@ function Hero({
 
   return (
     <div>
-      <p className="text-sm text-muted">
+      <p className="label-mono text-muted">
         Best plan for today
-        {loading && <span className="italic"> · Recalculating…</span>}
+        {loading && <span> · Recalculating…</span>}
       </p>
       <p className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-2">
-        <span className="font-serif text-[clamp(6.5rem,17vw,11rem)] leading-[0.8] tracking-[-0.03em] tabular-nums">{perHour(shown)}</span>
-        <span className="font-serif text-[clamp(1.875rem,3.4vw,2.5rem)] leading-none italic">shirts an hour</span>
+        <span className="font-mono text-[clamp(5.5rem,13vw,8.75rem)] leading-[0.85] font-medium tracking-[-0.07em]">{perHour(shown)}</span>
+        <span className="text-[clamp(1.5rem,2.6vw,1.875rem)] leading-none font-medium font-stretch-[90%]">shirts an hour</span>
       </p>
-      <p className="mt-7 max-w-[50ch] text-[17px] text-muted">{summary}</p>
+      <p className="mt-7 max-w-[52ch] text-lg text-muted">{summary}</p>
     </div>
   );
 }
