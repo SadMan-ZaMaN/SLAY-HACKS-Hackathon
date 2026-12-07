@@ -14,3 +14,5 @@ export type PlanResponse = Schemas["PlanResponse"];
 export type PlanMetrics = Schemas["PlanMetrics"];
 export type OperationCapacity = Schemas["OperationCapacity"];
 export type Move = Schemas["Move"];
+export type LinePlan = Schemas["LinePlan"];
+export type SheetRequest = Schemas["SheetRequest"];

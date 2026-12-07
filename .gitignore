@@ -28,3 +28,7 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# ML: downloaded datasets and training runs (the exported model lives in backend/app/models)
+ml/data/
+ml/runs/

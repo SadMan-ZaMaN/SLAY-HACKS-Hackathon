@@ -1,0 +1,10 @@
+# Training the digit reader. CPU-only PyTorch: no graphics card needed, and a much smaller download.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+torchvision==0.29.2
+numpy==2.5.5
+pillow==13.0.0
+# Exporting to ONNX and checking the export
+onnx==1.23.2
+onnxscript==0.7.2
+onnxruntime==1.32.0

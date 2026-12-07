@@ -9,7 +9,10 @@
     "test": "cd backend && .venv\\Scripts\\pytest -q",
     "build": "npm --prefix frontend run build",
     "setup": "npm run setup:api && npm install && npm --prefix frontend install",
-    "setup:api": "cd backend && python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt"
+    "setup:api": "cd backend && python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt",
+    "setup:ml": "cd ml && python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt",
+    "ml:train": "cd ml && .venv\\Scripts\\python -m digits.train",
+    "ml:export": "cd ml && .venv\\Scripts\\python -m digits.export"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

@@ -1,0 +1,42 @@
+{
+  "file": "digit_cnn.onnx",
+  "sha256": "dc04e5aa3c3ae0a4db1f9e1ab58c37eb6cd43cafa95052964cc012bc94ea2f75",
+  "bytes": 1901473,
+  "input": {
+    "name": "images",
+    "shape": [
+      "batch",
+      1,
+      28,
+      28
+    ],
+    "dtype": "float32",
+    "values": "0 = paper, 1 = ink",
+    "framing": "MNIST style: digit scaled to fit a 20x20 box, centre of mass at the image centre"
+  },
+  "output": {
+    "name": "probabilities",
+    "shape": [
+      "batch",
+      10
+    ],
+    "meaning": "chance of each digit 0-9; each row sums to 1"
+  },
+  "trained_on": "MNIST training digits (54,000; 6,000 more held out for validation), randomly augmented",
+  "test_accuracy": 0.9954,
+  "test_hard_accuracy": 0.9933,
+  "test_hard_accuracy_when_confident": 0.9998,
+  "test_hard_share_confident": 0.9169,
+  "confident_means": "probability of at least 0.9",
+  "run": "20261207-233705",
+  "best_epoch": 8,
+  "opset": 20,
+  "exported": "2026-12-07",
+  "versions": {
+    "python": "3.13.2",
+    "torch": "2.15.0+cpu",
+    "torchvision": "0.29.2+cpu",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0"
+  }
+}

@@ -101,6 +101,41 @@
           }
         }
       }
+    },
+    "/api/sheet": {
+      "post": {
+        "summary": "Make Sheet",
+        "description": "The printable hourly production sheet for a plan: one row per step, one column per hour.",
+        "operationId": "make_sheet_api_sheet_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SheetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A one-page A4 PDF to print.",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -480,6 +515,26 @@
           "helper"
         ],
         "title": "Role"
+      },
+      "SheetRequest": {
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/LinePlan",
+            "description": "The seating plan to print, usually today's optimized plan."
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day",
+            "description": "The date printed on the sheet, in the factory's time zone."
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan",
+          "day"
+        ],
+        "title": "SheetRequest"
       },
       "Style": {
         "properties": {

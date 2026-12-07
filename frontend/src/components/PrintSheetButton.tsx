@@ -1,0 +1,63 @@
+import { useState, type ReactNode } from "react";
+import { ApiError, api } from "../api/client";
+import type { LinePlan } from "../api/types";
+import { localIsoDate } from "../lib/format";
+
+interface Props {
+  plan: LinePlan;
+  /** True while a new plan is being worked out: wait for it rather than print the old one. */
+  busy: boolean;
+  /** Why printing makes no sense right now, if it doesn't. */
+  unavailable: string | null;
+}
+
+type Status = { kind: "idle" } | { kind: "working" } | { kind: "failed"; message: string };
+
+/** Downloads today's hourly production sheet for the plan on screen, ready to print. */
+export function PrintSheetButton({ plan, busy, unavailable }: Props) {
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+
+  async function download() {
+    setStatus({ kind: "working" });
+    const day = localIsoDate();
+    try {
+      saveFile(await api.sheet({ plan, day }), `hourly-sheet-${day}.pdf`);
+      setStatus({ kind: "idle" });
+    } catch (error) {
+      setStatus({ kind: "failed", message: error instanceof ApiError ? error.message : "Couldn't make the sheet. Try again." });
+    }
+  }
+
+  let note: ReactNode = "One A4 page with today's seats. The line writes each hour's count on it.";
+  if (unavailable) note = unavailable;
+  if (status.kind === "failed") note = <span className="text-alert-ink">{status.message}</span>;
+
+  return (
+    <div className="mt-6">
+      <button
+        type="button"
+        onClick={download}
+        disabled={busy || unavailable !== null || status.kind === "working"}
+        className="w-full cursor-pointer bg-ink px-4 py-3 text-[15px] font-medium text-ground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
+      >
+        {status.kind === "working" ? "Preparing the sheet…" : "Print hourly sheet"}
+      </button>
+      <p className="mt-2 text-[13px] text-muted" aria-live="polite">
+        {note}
+      </p>
+    </div>
+  );
+}
+
+/** Hands a file to the browser as a download. */
+function saveFile(file: Blob, filename: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Give the browser a moment to start the download before freeing the memory.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

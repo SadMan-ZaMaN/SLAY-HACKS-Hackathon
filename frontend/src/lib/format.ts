@@ -17,3 +17,12 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" :
 export function todayLabel(date = new Date()): string {
   return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(date);
 }
+
+/**
+ * Today's date as YYYY-MM-DD in the user's own time zone. Not toISOString(),
+ * which uses UTC: in Dhaka (UTC+6) that still says yesterday until 6 in the morning.
+ */
+export function localIsoDate(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

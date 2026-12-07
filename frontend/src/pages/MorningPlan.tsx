@@ -5,6 +5,7 @@ import { LineProfile } from "../components/LineProfile";
 import { MovesPanel } from "../components/MovesPanel";
 import { Notice } from "../components/Notice";
 import { OutputComparison, metricsFor, type PlanView } from "../components/OutputComparison";
+import { PrintSheetButton } from "../components/PrintSheetButton";
 import { useLineData } from "../hooks/useLineData";
 import { usePlan } from "../hooks/usePlan";
 import { useTweenedNumber } from "../hooks/useTweenedNumber";
@@ -92,7 +93,14 @@ export function MorningPlan() {
               <div ref={heroRef}>
                 <Hero response={response} absentCount={absent.size} maxMoves={result?.maxMoves ?? null} loading={loading} />
               </div>
-              <FactBox response={response} absentNames={absentList.map(workerName)} />
+              <div>
+                <FactBox response={response} absentNames={absentList.map(workerName)} />
+                <PrintSheetButton
+                  plan={response.optimized.plan}
+                  busy={loading}
+                  unavailable={response.optimized.metrics.output_per_hour === 0 ? "Allow more moves first: this plan stops the line." : null}
+                />
+              </div>
             </div>
             <div className="mt-12 lg:mt-16">
               <OutputComparison response={response} absentCount={absent.size} view={view} onSelect={setView} />

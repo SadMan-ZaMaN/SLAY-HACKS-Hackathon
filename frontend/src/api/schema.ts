@@ -75,6 +75,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make Sheet
+         * @description The printable hourly production sheet for a plan: one row per step, one column per hour.
+         */
+        post: operations["make_sheet_api_sheet_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -249,6 +269,17 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "helper";
+        /** SheetRequest */
+        SheetRequest: {
+            /** @description The seating plan to print, usually today's optimized plan. */
+            plan: components["schemas"]["LinePlan"];
+            /**
+             * Day
+             * Format: date
+             * @description The date printed on the sheet, in the factory's time zone.
+             */
+            day: string;
+        };
         /**
          * Style
          * @description A garment style and its operation bulletin.
@@ -387,6 +418,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_sheet_api_sheet_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetRequest"];
+            };
+        };
+        responses: {
+            /** @description A one-page A4 PDF to print. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
                 };
             };
             /** @description Validation Error */

@@ -7,7 +7,9 @@ Then open http://127.0.0.1:8000/docs to try every endpoint in the browser.
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from datetime import date
+
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.data_loader import load_line, load_style
@@ -15,6 +17,7 @@ from app.domain import Line, LinePlan, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, balance_line
 from app.quick_fix import supervisor_quick_fix
+from app.sheet_pdf import build_sheet_pdf
 
 app = FastAPI(title="LineSathi API", version="0.2.0")
 
@@ -33,6 +36,11 @@ class PlanOption(BaseModel):
     plan: LinePlan
     metrics: PlanMetrics
     moves: list[Move]
+
+
+class SheetRequest(BaseModel):
+    plan: LinePlan = Field(description="The seating plan to print, usually today's optimized plan.")
+    day: date = Field(description="The date printed on the sheet, in the factory's time zone.")
 
 
 class PlanResponse(BaseModel):
@@ -86,4 +94,29 @@ def make_plan(request: PlanRequest) -> PlanResponse:
             moves=list_moves(line, line.standard_plan, quick_plan, absent),
         ),
         optimized=optimized,
+    )
+
+
+@app.post(
+    "/api/sheet",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "A one-page A4 PDF to print."}},
+)
+def make_sheet(request: SheetRequest) -> Response:
+    """The printable hourly production sheet for a plan: one row per step, one column per hour."""
+    style, line = load_style(), load_line()
+
+    unknown_workers = set(request.plan.allocations) - {w.id for w in line.workers}
+    if unknown_workers:
+        raise HTTPException(status_code=422, detail=f"Unknown worker ids: {', '.join(sorted(unknown_workers))}")
+    operation_ids = {op.id for op in style.operations}
+    unknown_operations = {op for jobs in request.plan.allocations.values() for op in jobs} - operation_ids
+    if unknown_operations:
+        raise HTTPException(status_code=422, detail=f"Unknown operation ids: {', '.join(map(str, sorted(unknown_operations)))}")
+
+    pdf = build_sheet_pdf(style, line, request.plan, request.day)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="hourly-sheet-{request.day.isoformat()}.pdf"'},
     )
