@@ -95,6 +95,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sheet/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Sheet Photo Endpoint
+         * @description Read the numbers off a photo of a filled-in hourly sheet. Unsure ones are flagged.
+         */
+        post: operations["read_sheet_photo_endpoint_api_sheet_photo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -109,6 +129,50 @@ export interface components {
             status: string;
             /** Solve Seconds */
             solve_seconds: number;
+        };
+        /** CellReading */
+        CellReading: {
+            /** Operation Id */
+            operation_id: number;
+            /**
+             * Hour
+             * @description Index of the hour column, from 0.
+             */
+            hour: number;
+            /** Hour Label */
+            hour_label: string;
+            /**
+             * Value
+             * @description The number written in this hour's boxes, or null if nothing was written.
+             */
+            value: number | null;
+            /**
+             * Confidence
+             * @description The least sure of its digits, 0..1.
+             */
+            confidence: number;
+            /** Needs Check */
+            needs_check: boolean;
+            /**
+             * Reasons
+             * @description Why a person should check it: unsure, faint, gap.
+             */
+            reasons: string[];
+            /** Digits */
+            digits: components["schemas"]["DigitReading"][];
+        };
+        /** DigitReading */
+        DigitReading: {
+            /**
+             * Digit
+             * @description The digit in this box, or null if the box is empty.
+             */
+            digit: number | null;
+            /**
+             * Confidence
+             * @description 0..1. For an empty box: how sure it is empty.
+             */
+            confidence: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -269,6 +333,33 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "helper";
+        /** SheetReading */
+        SheetReading: {
+            /** Layout Version */
+            layout_version: number;
+            /**
+             * Markers Found
+             * @description Corner marker ids found in the photo (0 to 3). Three are enough.
+             */
+            markers_found: number[];
+            /**
+             * Filled
+             * @description Hour cells with a number in them.
+             */
+            filled: number;
+            /**
+             * Needs Check
+             * @description Cells a person should look at.
+             */
+            needs_check: number;
+            /**
+             * Cells
+             * @description Every cell, row by row, hour by hour.
+             */
+            cells: components["schemas"]["CellReading"][];
+            /** Seconds */
+            seconds: number;
+        };
         /** SheetRequest */
         SheetRequest: {
             /** @description The seating plan to print, usually today's optimized plan. */
@@ -460,6 +551,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_sheet_photo_endpoint_api_sheet_photo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The photo itself as the request body (not a form), e.g. a JPEG straight from the phone camera. */
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetReading"];
                 };
             };
         };

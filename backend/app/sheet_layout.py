@@ -27,6 +27,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.domain import Line, Style
+
 LAYOUT_VERSION = 1
 
 PAGE_WIDTH = 210.0  # A4 portrait
@@ -226,3 +228,8 @@ def build_layout(operation_ids: Sequence[int], hours: int = MAX_HOURS) -> SheetL
         hours=columns,
         rows=tuple(rows),
     )
+
+
+def layout_for(style: Style, line: Line, hours: int | None = None) -> SheetLayout:
+    """The sheet for this style on this line: one row per operation, the line's regular hours."""
+    return build_layout([op.id for op in style.operations], hours or min(MAX_HOURS, int(line.regular_hours_per_day)))

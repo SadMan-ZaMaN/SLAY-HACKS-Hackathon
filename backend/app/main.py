@@ -9,17 +9,23 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.data_loader import load_line, load_style
+from app.digit_model import load_digit_model
 from app.domain import Line, LinePlan, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, balance_line
 from app.quick_fix import supervisor_quick_fix
+from app.sheet_layout import layout_for
 from app.sheet_pdf import build_sheet_pdf
+from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 
-app = FastAPI(title="LineSathi API", version="0.2.0")
+app = FastAPI(title="LineSathi API", version="0.3.0")
+
+MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
 
 class LineOverview(BaseModel):
@@ -120,3 +126,30 @@ def make_sheet(request: SheetRequest) -> Response:
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="hourly-sheet-{request.day.isoformat()}.pdf"'},
     )
+
+
+@app.post(
+    "/api/sheet/photo",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "description": "The photo itself as the request body (not a form), e.g. a JPEG straight from the phone camera.",
+            "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}, "image/png": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+async def read_sheet_photo_endpoint(request: Request) -> SheetReading:
+    """Read the numbers off a photo of a filled-in hourly sheet. Unsure ones are flagged."""
+    photo = await request.body()
+    if not photo:
+        raise HTTPException(status_code=422, detail="Send a photo of the sheet.")
+    if len(photo) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="That photo is too large. Send one under 20 MB.")
+
+    layout = layout_for(load_style(), load_line())
+    try:
+        # Reading takes most of a second of number crunching: run it in a worker thread
+        # so the server can answer other requests meanwhile.
+        return await run_in_threadpool(read_sheet_photo, photo, layout, load_digit_model())
+    except SheetPhotoError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

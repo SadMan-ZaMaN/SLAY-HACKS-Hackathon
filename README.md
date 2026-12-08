@@ -19,3 +19,5 @@ Then open http://localhost:5173. Press `Ctrl+C` to stop both.
 | `npm run setup:ml` | Optional, only to retrain the digit reader: creates `ml/.venv` with CPU-only PyTorch (a large download) |
 | `npm run ml:train` | Trains the digit reader on MNIST; results go to `ml/runs/` |
 | `npm run ml:export` | Exports the newest run to `backend/app/models/digit_cnn.onnx` and checks it matches PyTorch |
+| `npm run sheets:keys` | Makes a blank hourly sheet and answer keys A–D in `sheet-photos/keys/`, for testing the reader on real handwriting |
+| `npm run sheets:check` | Reads every photo in `sheet-photos/`, compares it with its key, and saves marked-up copies (see `sheet-photos/README.md`) |

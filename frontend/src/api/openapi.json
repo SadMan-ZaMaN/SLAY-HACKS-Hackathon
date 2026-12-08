@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/health": {
@@ -136,6 +136,43 @@
           }
         }
       }
+    },
+    "/api/sheet/photo": {
+      "post": {
+        "summary": "Read Sheet Photo Endpoint",
+        "description": "Read the numbers off a photo of a filled-in hourly sheet. Unsure ones are flagged.",
+        "operationId": "read_sheet_photo_endpoint_api_sheet_photo_post",
+        "requestBody": {
+          "description": "The photo itself as the request body (not a form), e.g. a JPEG straight from the phone camera.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SheetReading"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -173,6 +210,98 @@
           "solve_seconds"
         ],
         "title": "BalanceResult"
+      },
+      "CellReading": {
+        "properties": {
+          "operation_id": {
+            "type": "integer",
+            "title": "Operation Id"
+          },
+          "hour": {
+            "type": "integer",
+            "title": "Hour",
+            "description": "Index of the hour column, from 0."
+          },
+          "hour_label": {
+            "type": "string",
+            "title": "Hour Label"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "The number written in this hour's boxes, or null if nothing was written."
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence",
+            "description": "The least sure of its digits, 0..1."
+          },
+          "needs_check": {
+            "type": "boolean",
+            "title": "Needs Check"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons",
+            "description": "Why a person should check it: unsure, faint, gap."
+          },
+          "digits": {
+            "items": {
+              "$ref": "#/components/schemas/DigitReading"
+            },
+            "type": "array",
+            "title": "Digits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "hour",
+          "hour_label",
+          "value",
+          "confidence",
+          "needs_check",
+          "reasons",
+          "digits"
+        ],
+        "title": "CellReading"
+      },
+      "DigitReading": {
+        "properties": {
+          "digit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digit",
+            "description": "The digit in this box, or null if the box is empty."
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence",
+            "description": "0..1. For an empty box: how sure it is empty."
+          }
+        },
+        "type": "object",
+        "required": [
+          "digit",
+          "confidence"
+        ],
+        "title": "DigitReading"
       },
       "HTTPValidationError": {
         "properties": {
@@ -515,6 +644,54 @@
           "helper"
         ],
         "title": "Role"
+      },
+      "SheetReading": {
+        "properties": {
+          "layout_version": {
+            "type": "integer",
+            "title": "Layout Version"
+          },
+          "markers_found": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Markers Found",
+            "description": "Corner marker ids found in the photo (0 to 3). Three are enough."
+          },
+          "filled": {
+            "type": "integer",
+            "title": "Filled",
+            "description": "Hour cells with a number in them."
+          },
+          "needs_check": {
+            "type": "integer",
+            "title": "Needs Check",
+            "description": "Cells a person should look at."
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/CellReading"
+            },
+            "type": "array",
+            "title": "Cells",
+            "description": "Every cell, row by row, hour by hour."
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "layout_version",
+          "markers_found",
+          "filled",
+          "needs_check",
+          "cells",
+          "seconds"
+        ],
+        "title": "SheetReading"
       },
       "SheetRequest": {
         "properties": {

@@ -27,10 +27,9 @@ from app.sheet_layout import (
     LUNCH_AFTER,
     MARKER_DICTIONARY,
     MARKER_MODULES,
-    MAX_HOURS,
     Rect,
     SheetLayout,
-    build_layout,
+    layout_for,
 )
 
 FONTS_DIR = Path(__file__).parent / "fonts"
@@ -233,8 +232,7 @@ def draw_footer(page: Page, layout: SheetLayout, style: Style) -> None:
 def build_sheet_pdf(style: Style, line: Line, plan: LinePlan, day: date, hours: int | None = None) -> bytes:
     """The hourly sheet for one day of one plan, as PDF bytes."""
     register_fonts()
-    hours = hours or min(MAX_HOURS, int(line.regular_hours_per_day))
-    layout = build_layout([op.id for op in style.operations], hours)
+    layout = layout_for(style, line, hours)
 
     buffer = io.BytesIO()
     # invariant=True leaves out the creation time, so the same input gives the same file.
@@ -248,6 +246,49 @@ def build_sheet_pdf(style: Style, line: Line, plan: LinePlan, day: date, hours: 
     draw_header(page, layout, style, line, day)
     draw_table(page, layout, row_texts(style, line, plan))
     draw_footer(page, layout, style)
+
+    canvas.showPage()
+    canvas.save()
+    return buffer.getvalue()
+
+
+def build_answer_key_pdf(style: Style, line: Line, plan: LinePlan, name: str, values: dict[tuple[int, int], int]) -> bytes:
+    """A key for testing the reader: the sheet's table with numbers already in the boxes.
+
+    Someone copies the numbers by hand onto a blank sheet and photographs that, so we
+    know the right answer for every box. The key has no corner markers, so it can
+    never be read by mistake.
+
+    values: (row index, hour index) -> the number to write there.
+    """
+    register_fonts()
+    layout = layout_for(style, line)
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer, pagesize=(layout.page.width * PT_PER_MM, layout.page.height * PT_PER_MM), invariant=True)
+    canvas.setTitle(f"Answer key {name}")
+    canvas.setAuthor("LineSathi")
+    page = Page(canvas, layout)
+
+    corner = layout.markers[0].rect
+    page.box(corner, BOX, 0.6)
+    page.text(corner.x + corner.width / 2, corner.y + corner.height * 0.78, name, TITLE, 40, align="center")
+
+    h = layout.header
+    page.text(h.x, h.y + 6.4, f"Answer key {name}", TITLE, 17)
+    page.text(h.right, h.y + 6.4, "Don't photograph this page", MONO_MEDIUM, 9.5, align="right")
+    page.text(h.x, h.y + 10.9, "Copy every number into the same boxes of a blank sheet, one digit per box, in your own handwriting.", TEXT, 8.5)
+    page.text(h.x, h.y + 15.2, f"Then photograph that sheet and save the photo as {name}-1.jpg (a second photo: {name}-2.jpg).", TEXT, 8.5)
+
+    draw_table(page, layout, row_texts(style, line, plan))
+    for (r, hour), value in values.items():
+        boxes = layout.rows[r].boxes[hour]
+        for digit, box in zip(str(value), boxes[len(boxes) - len(str(value)) :], strict=True):
+            page.text(box.x + box.width / 2, box.y + box.height * 0.78, digit, MONO_MEDIUM, 10.5, align="center")
+
+    f = layout.footer
+    hours = sorted({hour for _, hour in values})
+    page.text(f.x, f.y + 7.4, f"{len(values)} numbers in {', '.join(layout.hours[i].label for i in hours)}. Leave the other hours empty.", TEXT, 8.5)
+    label(page, f.x, f.y + 11.8, f"LineSathi answer key {name} · layout v{layout.version} · {style.id}")
 
     canvas.showPage()
     canvas.save()

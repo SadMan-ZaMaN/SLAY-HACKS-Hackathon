@@ -33,7 +33,7 @@ class DigitModel:
             raise ValueError(f"Expected images shaped (N, 28, 28) or (N, 1, 28, 28), got {np.shape(images)}")
         if len(x) == 0:
             return np.zeros((0, 10), dtype=np.float32)
-        if x.min() < 0 or x.max() > 1:
+        if x.min() < -1e-3 or x.max() > 1 + 1e-3:  # a little slack for rounding
             raise ValueError("Pixels must be 0..1 (0 = paper, 1 = ink). Divide 0..255 images by 255 first.")
         return self.session.run(None, {self.input_name: np.ascontiguousarray(x)})[0]
 
