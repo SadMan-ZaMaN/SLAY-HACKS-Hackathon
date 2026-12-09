@@ -1,0 +1,257 @@
+"""Saves each working day: who was absent, the plan, and the pieces counted each hour.
+
+The database is SQLite: a whole database in one file (backend/linesathi.db),
+built into Python, with no server to run or pay for. Plans and their metrics are
+stored as JSON text, because the app always reads them whole. Counts get a table
+of their own, because the hourly analysis and skill learning look them up one
+step at a time.
+
+Tables (the exact columns are in migrations/001_days.sql):
+    days    one row per line per date: who was absent, when the day started
+    plans   the plan in force from a given hour; the morning plan starts at hour 0
+    hours   one row per confirmed hour: where the numbers came from, and when
+    counts  pieces each step made in that hour, and what the sheet reader read
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.domain import LinePlan
+from app.line_math import PlanMetrics
+from app.sheet_layout import MAX_HOURS, hour_labels
+
+DEFAULT_PATH = Path(__file__).resolve().parents[1] / "linesathi.db"
+
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+
+
+def load_migrations(folder: Path = MIGRATIONS_DIR) -> list[str]:
+    """The .sql files in migrations/, in order: 001_*.sql upgrades a database
+    from version 0 to 1, 002_*.sql from 1 to 2, and so on."""
+    files = sorted(folder.glob("*.sql"))
+    numbers = [int(match[1]) if (match := re.fullmatch(r"(\d{3})_\w+\.sql", f.name)) else None for f in files]
+    if numbers != list(range(1, len(files) + 1)):
+        names = ", ".join(f.name for f in files)
+        raise RuntimeError(f"Migrations must be named 001_name.sql, 002_name.sql, ... with no gaps or repeats. Found: {names}")
+    return [f.read_text(encoding="utf-8") for f in files]
+
+
+MIGRATIONS = load_migrations()
+
+Source = Literal["photo", "typed"]
+
+
+class StepCount(BaseModel):
+    operation_id: int
+    pieces: int = Field(ge=0, le=999, description="Pieces the step finished in the hour, as the supervisor confirmed it.")
+    read_as: int | None = Field(
+        default=None,
+        ge=0,
+        le=999,
+        description="What the sheet reader read, when the number came from a photo. Kept to measure the reader on real sheets.",
+    )
+
+
+class HourRecord(BaseModel):
+    hour: int = Field(description="0 = the first working hour.")
+    label: str = Field(description='The hour as printed on the sheet, e.g. "8–9".')
+    source: Source
+    confirmed_at: datetime
+    counts: list[StepCount]
+
+
+class PlanRecord(BaseModel):
+    from_hour: int = Field(description="The plan is in force from this hour until the next plan's from_hour.")
+    reason: Literal["morning", "change"]
+    plan: LinePlan
+    metrics: PlanMetrics = Field(description="What the plan promised when it was made. Kept as it was, even after skills are relearned.")
+    created_at: datetime
+
+
+class DayRecord(BaseModel):
+    day: date
+    line_id: str
+    absent: list[str]
+    max_moves: int | None = Field(description="The move limit the morning plan was made with (None = no limit).")
+    started_at: datetime
+    plans: list[PlanRecord]
+    hours: list[HourRecord]
+
+
+class DayNotStarted(Exception):
+    """Hourly numbers arrived for a day whose morning plan was never saved."""
+
+
+class DayLocked(Exception):
+    """The morning plan can't be replaced: hourly numbers were already counted against it."""
+
+
+class Store:
+    """All reading and writing of saved days goes through here."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            _migrate(db)
+
+    def get_day(self, line_id: str, day: date) -> DayRecord | None:
+        with self._connect() as db:
+            return _load_day(db, line_id, day)
+
+    def start_day(
+        self, line_id: str, day: date, absent: list[str], max_moves: int | None, plan: LinePlan, metrics: PlanMetrics
+    ) -> DayRecord:
+        """Saves the morning plan. Starting again replaces it, until the first hour is saved."""
+        now = _now()
+        with self._transaction() as db:
+            row = db.execute("SELECT id FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).fetchone()
+            if row is None:
+                day_id = db.execute(
+                    "INSERT INTO days (line_id, day, absent, max_moves, started_at) VALUES (?, ?, ?, ?, ?)",
+                    (line_id, day.isoformat(), json.dumps(absent), max_moves, now),
+                ).lastrowid
+            else:
+                day_id = row["id"]
+                if db.execute("SELECT 1 FROM hours WHERE day_id = ?", (day_id,)).fetchone():
+                    raise DayLocked("Hourly numbers are already saved for this day, so its morning plan can't be replaced.")
+                db.execute("UPDATE days SET absent = ?, max_moves = ? WHERE id = ?", (json.dumps(absent), max_moves, day_id))
+                db.execute("DELETE FROM plans WHERE day_id = ?", (day_id,))
+            db.execute(
+                "INSERT INTO plans (day_id, from_hour, reason, plan, metrics, created_at) VALUES (?, 0, 'morning', ?, ?, ?)",
+                (day_id, plan.model_dump_json(), metrics.model_dump_json(), now),
+            )
+            return _require_day(db, line_id, day)
+
+    def save_hour(self, line_id: str, day: date, hour: int, source: Source, counts: list[StepCount]) -> DayRecord:
+        """Saves one hour's confirmed numbers, replacing any saved before for that hour."""
+        if not 0 <= hour < MAX_HOURS:
+            raise ValueError(f"hour must be 0 to {MAX_HOURS - 1}, not {hour}")
+        with self._transaction() as db:
+            row = db.execute("SELECT id FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).fetchone()
+            if row is None:
+                raise DayNotStarted("This day hasn't been started. Save the morning plan first.")
+            day_id = row["id"]
+            # Deleting the hour deletes its counts too (ON DELETE CASCADE).
+            db.execute("DELETE FROM hours WHERE day_id = ? AND hour = ?", (day_id, hour))
+            db.execute(
+                "INSERT INTO hours (day_id, hour, source, confirmed_at) VALUES (?, ?, ?, ?)",
+                (day_id, hour, source, _now()),
+            )
+            db.executemany(
+                "INSERT INTO counts (day_id, hour, operation_id, pieces, read_as) VALUES (?, ?, ?, ?, ?)",
+                [(day_id, hour, c.operation_id, c.pieces, c.read_as) for c in counts],
+            )
+            return _require_day(db, line_id, day)
+
+    def delete_day(self, line_id: str, day: date) -> bool:
+        """Removes a day and everything saved for it. Returns False if there was nothing to remove."""
+        with self._transaction() as db:
+            return db.execute("DELETE FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).rowcount > 0
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        # isolation_level=None: we begin and end transactions ourselves (see _transaction).
+        db = sqlite3.connect(self.path, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")  # off by default in SQLite, and set per connection
+        try:
+            yield db
+        finally:
+            db.close()
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        """All of the writes inside happen, or none of them do.
+
+        BEGIN IMMEDIATE takes the write lock at the start, so if two phones save at
+        the same moment, the second waits for the first instead of mixing with it.
+        """
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            db.execute("COMMIT")
+
+
+@lru_cache
+def default_store() -> Store:
+    """The app's database: backend/linesathi.db, or the file named in LINESATHI_DB."""
+    return Store(Path(os.environ.get("LINESATHI_DB") or DEFAULT_PATH))
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version > len(MIGRATIONS):
+        raise RuntimeError(f"The database is version {version}, newer than this code ({len(MIGRATIONS)}). Update the app.")
+    for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
+        db.executescript(f"BEGIN IMMEDIATE; {script} PRAGMA user_version = {number}; COMMIT;")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _require_day(db: sqlite3.Connection, line_id: str, day: date) -> DayRecord:
+    record = _load_day(db, line_id, day)
+    assert record is not None, "the day was written in this same transaction"
+    return record
+
+
+def _load_day(db: sqlite3.Connection, line_id: str, day: date) -> DayRecord | None:
+    row = db.execute("SELECT * FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).fetchone()
+    if row is None:
+        return None
+    day_id = row["id"]
+
+    plans = [
+        PlanRecord(
+            from_hour=p["from_hour"],
+            reason=p["reason"],
+            plan=LinePlan.model_validate_json(p["plan"]),
+            metrics=PlanMetrics.model_validate_json(p["metrics"]),
+            created_at=p["created_at"],
+        )
+        for p in db.execute("SELECT * FROM plans WHERE day_id = ? ORDER BY from_hour", (day_id,))
+    ]
+
+    counts: dict[int, list[StepCount]] = {}
+    for c in db.execute("SELECT * FROM counts WHERE day_id = ? ORDER BY hour, operation_id", (day_id,)):
+        counts.setdefault(c["hour"], []).append(StepCount(operation_id=c["operation_id"], pieces=c["pieces"], read_as=c["read_as"]))
+
+    labels = hour_labels(MAX_HOURS)
+    hours = [
+        HourRecord(
+            hour=h["hour"],
+            label=labels[h["hour"]],
+            source=h["source"],
+            confirmed_at=h["confirmed_at"],
+            counts=counts.get(h["hour"], []),
+        )
+        for h in db.execute("SELECT * FROM hours WHERE day_id = ? ORDER BY hour", (day_id,))
+    ]
+
+    return DayRecord(
+        day=row["day"],
+        line_id=row["line_id"],
+        absent=json.loads(row["absent"]),
+        max_moves=row["max_moves"],
+        started_at=row["started_at"],
+        plans=plans,
+        hours=hours,
+    )

@@ -115,6 +115,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Day
+         * @description A saved day: who was absent, its plan, and every confirmed hour so far. null if it hasn't been started.
+         */
+        get: operations["get_day_api_days__day__get"];
+        /**
+         * Start Day
+         * @description Start the day with the chosen plan. Allowed again, to change the plan, until the first hour is saved.
+         */
+        put: operations["start_day_api_days__day__put"];
+        post?: never;
+        /**
+         * Delete Day
+         * @description Forget a day and everything saved for it (used by the demo's reset).
+         */
+        delete: operations["delete_day_api_days__day__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/days/{day}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Day Plan
+         * @description The plan saved for the day, shown like /api/plan's answer.
+         *
+         *     Not solved again: the solver can find several equally good seatings, and
+         *     people are already sitting in the saved one.
+         */
+        get: operations["get_day_plan_api_days__day__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/days/{day}/hours/{hour}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Hour
+         * @description Save one hour's numbers after the supervisor has checked them. Saving the same hour again replaces it.
+         */
+        put: operations["save_hour_api_days__day__hours__hour__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -161,6 +232,32 @@ export interface components {
             /** Digits */
             digits: components["schemas"]["DigitReading"][];
         };
+        /** DayRecord */
+        DayRecord: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Line Id */
+            line_id: string;
+            /** Absent */
+            absent: string[];
+            /**
+             * Max Moves
+             * @description The move limit the morning plan was made with (None = no limit).
+             */
+            max_moves: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Plans */
+            plans: components["schemas"]["PlanRecord"][];
+            /** Hours */
+            hours: components["schemas"]["HourRecord"][];
+        };
         /** DigitReading */
         DigitReading: {
             /**
@@ -178,6 +275,31 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HourRecord */
+        HourRecord: {
+            /**
+             * Hour
+             * @description 0 = the first working hour.
+             */
+            hour: number;
+            /**
+             * Label
+             * @description The hour as printed on the sheet, e.g. "8–9".
+             */
+            label: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "photo" | "typed";
+            /**
+             * Confirmed At
+             * Format: date-time
+             */
+            confirmed_at: string;
+            /** Counts */
+            counts: components["schemas"]["StepCount"][];
         };
         /** Line */
         Line: {
@@ -305,6 +427,27 @@ export interface components {
             /** Moves */
             moves: components["schemas"]["Move"][];
         };
+        /** PlanRecord */
+        PlanRecord: {
+            /**
+             * From Hour
+             * @description The plan is in force from this hour until the next plan's from_hour.
+             */
+            from_hour: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "morning" | "change";
+            plan: components["schemas"]["LinePlan"];
+            /** @description What the plan promised when it was made. Kept as it was, even after skills are relearned. */
+            metrics: components["schemas"]["PlanMetrics"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** PlanRequest */
         PlanRequest: {
             /**
@@ -333,6 +476,20 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "helper";
+        /** SaveHourRequest */
+        SaveHourRequest: {
+            /**
+             * Source
+             * @description photo if the numbers were read off the sheet, typed if entered by hand.
+             * @enum {string}
+             */
+            source: "photo" | "typed";
+            /**
+             * Counts
+             * @description One entry per step that has a number for this hour.
+             */
+            counts: components["schemas"]["StepCount"][];
+        };
         /** SheetReading */
         SheetReading: {
             /** Layout Version */
@@ -370,6 +527,36 @@ export interface components {
              * @description The date printed on the sheet, in the factory's time zone.
              */
             day: string;
+        };
+        /** StartDayRequest */
+        StartDayRequest: {
+            /**
+             * Absent
+             * @description Ids of workers who are absent today.
+             */
+            absent?: string[];
+            /**
+             * Max Moves
+             * @description The move limit the plan was made with, so the screen can show the same choice again.
+             */
+            max_moves?: number | null;
+            /** @description The plan the supervisor chose for the morning. */
+            plan: components["schemas"]["LinePlan"];
+        };
+        /** StepCount */
+        StepCount: {
+            /** Operation Id */
+            operation_id: number;
+            /**
+             * Pieces
+             * @description Pieces the step finished in the hour, as the supervisor confirmed it.
+             */
+            pieces: number;
+            /**
+             * Read As
+             * @description What the sheet reader read, when the number came from a photo. Kept to measure the reader on real sheets.
+             */
+            read_as?: number | null;
         };
         /**
          * Style
@@ -577,6 +764,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SheetReading"];
+                };
+            };
+        };
+    };
+    get_day_api_days__day__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayRecord"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_day_api_days__day__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartDayRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_day_api_days__day__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_day_plan_api_days__day__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description The day hasn't been started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_hour_api_days__day__hours__hour__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+                /** @description 0 = the first working hour (8–9). */
+                hour: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveHourRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

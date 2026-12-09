@@ -9,12 +9,14 @@ interface Props {
   busy: boolean;
   /** Why printing makes no sense right now, if it doesn't. */
   unavailable: string | null;
+  /** The main next step (filled button) or one choice among others (outlined). */
+  primary: boolean;
 }
 
 type Status = { kind: "idle" } | { kind: "working" } | { kind: "failed"; message: string };
 
 /** Downloads today's hourly production sheet for the plan on screen, ready to print. */
-export function PrintSheetButton({ plan, busy, unavailable }: Props) {
+export function PrintSheetButton({ plan, busy, unavailable, primary }: Props) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   async function download() {
@@ -33,12 +35,14 @@ export function PrintSheetButton({ plan, busy, unavailable }: Props) {
   if (status.kind === "failed") note = <span className="text-alert-ink">{status.message}</span>;
 
   return (
-    <div className="mt-6">
+    <div>
       <button
         type="button"
         onClick={download}
         disabled={busy || unavailable !== null || status.kind === "working"}
-        className="w-full cursor-pointer bg-ink px-4 py-3 text-[15px] font-medium text-ground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
+        className={`w-full cursor-pointer border border-ink px-4 py-3 text-[15px] font-medium transition-opacity disabled:cursor-default disabled:opacity-50 ${
+          primary ? "bg-ink text-ground hover:opacity-90" : "text-ink hover:bg-wash"
+        }`}
       >
         {status.kind === "working" ? "Preparing the sheet…" : "Print hourly sheet"}
       </button>

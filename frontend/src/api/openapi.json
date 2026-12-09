@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/api/health": {
@@ -173,6 +173,244 @@
           }
         }
       }
+    },
+    "/api/days/{day}": {
+      "get": {
+        "summary": "Get Day",
+        "description": "A saved day: who was absent, its plan, and every confirmed hour so far. null if it hasn't been started.",
+        "operationId": "get_day_api_days__day__get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DayRecord"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Day Api Days  Day  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Start Day",
+        "description": "Start the day with the chosen plan. Allowed again, to change the plan, until the first hour is saved.",
+        "operationId": "start_day_api_days__day__put",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartDayRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Day",
+        "description": "Forget a day and everything saved for it (used by the demo's reset).",
+        "operationId": "delete_day_api_days__day__delete",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days/{day}/plan": {
+      "get": {
+        "summary": "Get Day Plan",
+        "description": "The plan saved for the day, shown like /api/plan's answer.\n\nNot solved again: the solver can find several equally good seatings, and\npeople are already sitting in the saved one.",
+        "operationId": "get_day_plan_api_days__day__plan_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The day hasn't been started."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days/{day}/hours/{hour}": {
+      "put": {
+        "summary": "Save Hour",
+        "description": "Save one hour's numbers after the supervisor has checked them. Saving the same hour again replaces it.",
+        "operationId": "save_hour_api_days__day__hours__hour__put",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "hour",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMaximum": 8,
+              "description": "0 = the first working hour (8\u20139).",
+              "title": "Hour"
+            },
+            "description": "0 = the first working hour (8\u20139)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveHourRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -276,6 +514,68 @@
         ],
         "title": "CellReading"
       },
+      "DayRecord": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "line_id": {
+            "type": "string",
+            "title": "Line Id"
+          },
+          "absent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Absent"
+          },
+          "max_moves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Moves",
+            "description": "The move limit the morning plan was made with (None = no limit)."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanRecord"
+            },
+            "type": "array",
+            "title": "Plans"
+          },
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourRecord"
+            },
+            "type": "array",
+            "title": "Hours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "line_id",
+          "absent",
+          "max_moves",
+          "started_at",
+          "plans",
+          "hours"
+        ],
+        "title": "DayRecord"
+      },
       "DigitReading": {
         "properties": {
           "digit": {
@@ -315,6 +615,49 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HourRecord": {
+        "properties": {
+          "hour": {
+            "type": "integer",
+            "title": "Hour",
+            "description": "0 = the first working hour."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "The hour as printed on the sheet, e.g. \"8\u20139\"."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "typed"
+            ],
+            "title": "Source"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Confirmed At"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/StepCount"
+            },
+            "type": "array",
+            "title": "Counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hour",
+          "label",
+          "source",
+          "confirmed_at",
+          "counts"
+        ],
+        "title": "HourRecord"
       },
       "Line": {
         "properties": {
@@ -583,6 +926,44 @@
         ],
         "title": "PlanOption"
       },
+      "PlanRecord": {
+        "properties": {
+          "from_hour": {
+            "type": "integer",
+            "title": "From Hour",
+            "description": "The plan is in force from this hour until the next plan's from_hour."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "morning",
+              "change"
+            ],
+            "title": "Reason"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/LinePlan"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PlanMetrics",
+            "description": "What the plan promised when it was made. Kept as it was, even after skills are relearned."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_hour",
+          "reason",
+          "plan",
+          "metrics",
+          "created_at"
+        ],
+        "title": "PlanRecord"
+      },
       "PlanRequest": {
         "properties": {
           "absent": {
@@ -644,6 +1025,34 @@
           "helper"
         ],
         "title": "Role"
+      },
+      "SaveHourRequest": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "typed"
+            ],
+            "title": "Source",
+            "description": "photo if the numbers were read off the sheet, typed if entered by hand."
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/StepCount"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Counts",
+            "description": "One entry per step that has a number for this hour."
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "counts"
+        ],
+        "title": "SaveHourRequest"
       },
       "SheetReading": {
         "properties": {
@@ -712,6 +1121,75 @@
           "day"
         ],
         "title": "SheetRequest"
+      },
+      "StartDayRequest": {
+        "properties": {
+          "absent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Absent",
+            "description": "Ids of workers who are absent today."
+          },
+          "max_moves": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Moves",
+            "description": "The move limit the plan was made with, so the screen can show the same choice again."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/LinePlan",
+            "description": "The plan the supervisor chose for the morning."
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan"
+        ],
+        "title": "StartDayRequest"
+      },
+      "StepCount": {
+        "properties": {
+          "operation_id": {
+            "type": "integer",
+            "title": "Operation Id"
+          },
+          "pieces": {
+            "type": "integer",
+            "maximum": 999.0,
+            "minimum": 0.0,
+            "title": "Pieces",
+            "description": "Pieces the step finished in the hour, as the supervisor confirmed it."
+          },
+          "read_as": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 999.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read As",
+            "description": "What the sheet reader read, when the number came from a photo. Kept to measure the reader on real sheets."
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "pieces"
+        ],
+        "title": "StepCount"
       },
       "Style": {
         "properties": {

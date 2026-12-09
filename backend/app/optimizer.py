@@ -49,7 +49,7 @@ class BalanceResult(BaseModel):
     plan: LinePlan
     metrics: PlanMetrics
     moves: list[Move]
-    status: str  # "optimal" if the solver proved it's the best, "feasible" if it ran out of time first
+    status: str  # "optimal" if the solver proved it's the best, "feasible" if it ran out of time first, "saved" if read back from the day
     solve_seconds: float
 
 

@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { PlanResponse } from "../api/types";
+import { api } from "../api/client";
+import type { DayRecord, PlanResponse } from "../api/types";
 import { AttendanceList } from "../components/AttendanceList";
 import { LineProfile } from "../components/LineProfile";
 import { MovesPanel } from "../components/MovesPanel";
 import { Notice } from "../components/Notice";
 import { OutputComparison, metricsFor, type PlanView } from "../components/OutputComparison";
 import { PrintSheetButton } from "../components/PrintSheetButton";
-import { useLineData } from "../hooks/useLineData";
+import { StartDayButton } from "../components/StartDayButton";
+import { useLineData, type LineData } from "../hooks/useLineData";
 import { usePlan } from "../hooks/usePlan";
 import { useTweenedNumber } from "../hooks/useTweenedNumber";
 import { joinNames, percent, perHour, plural } from "../lib/format";
+import { samePlan } from "../lib/plans";
 
-/** The page opens mid-use: a realistic morning with three people absent. */
+/** Before today is started, the page opens mid-use: a realistic morning with three people absent. */
 const SAMPLE_ABSENT = ["W08", "W17", "W32"];
 
 const VIEW_TITLES: Record<PlanView, string> = {
@@ -23,12 +26,29 @@ const VIEW_TITLES: Record<PlanView, string> = {
 
 export function MorningPlan() {
   const { data, error: loadError, retry } = useLineData();
-  const [absent, setAbsent] = useState<ReadonlySet<string>>(() => new Set(SAMPLE_ABSENT));
-  const [maxMoves, setMaxMoves] = useState<number | null>(null);
+
+  if (loadError) {
+    return (
+      <Notice title="Can't load the line" action={<RetryButton onClick={retry} />}>
+        {loadError}
+      </Notice>
+    );
+  }
+  if (!data) return <Skeleton />;
+  return <MorningPlanReady data={data} />;
+}
+
+/** The page once the line and today's saved day are known, so its state can start from them. */
+function MorningPlanReady({ data }: { data: LineData }) {
+  const [today, setToday] = useState<DayRecord | null>(data.today);
+  const [absent, setAbsent] = useState<ReadonlySet<string>>(() => new Set(data.today?.absent ?? SAMPLE_ABSENT));
+  const [maxMoves, setMaxMoves] = useState<number | null>(data.today?.max_moves ?? null);
   const [view, setView] = useState<PlanView>("optimized");
   const [unlimitedMoves, setUnlimitedMoves] = useState<number | null>(null);
   const absentList = useMemo(() => [...absent].sort(), [absent]);
-  const { result, error, loading } = usePlan(absentList, maxMoves, data !== null);
+  // Same people absent and same move limit as the day was started with: show the saved plan itself.
+  const showSaved = today !== null && maxMoves === today.max_moves && absentList.join() === [...today.absent].sort().join();
+  const { result, error, loading } = usePlan(absentList, maxMoves, true, showSaved ? data.day : null);
   const heroRef = useRef<HTMLDivElement>(null);
   const heroOnScreen = useOnScreen(heroRef);
   const movesRef = useRef<HTMLDivElement>(null);
@@ -39,14 +59,16 @@ export function MorningPlan() {
     if (result && result.maxMoves === null) setUnlimitedMoves(result.response.optimized.moves.length);
   }, [result]);
 
-  if (loadError) {
-    return (
-      <Notice title="Can't load the line" action={<RetryButton onClick={retry} />}>
-        {loadError}
-      </Notice>
-    );
-  }
-  if (!data) return <Skeleton />;
+  // A saved move limit comes back before any unlimited plan has been seen, so ask for one once.
+  useEffect(() => {
+    if (unlimitedMoves !== null || maxMoves === null) return;
+    const controller = new AbortController();
+    api
+      .plan({ absent: absentList, max_moves: null }, controller.signal)
+      .then((r) => setUnlimitedMoves(r.optimized.moves.length))
+      .catch(() => {}); // the slider just stays hidden
+    return () => controller.abort();
+  }, [absentList, maxMoves, unlimitedMoves]);
 
   const { style, overview } = data;
   const workers = overview.line.workers;
@@ -68,6 +90,10 @@ export function MorningPlan() {
   }
 
   const response = result?.response;
+  const savedPlan = today?.plans.at(-1)?.plan;
+  // Compares the seats themselves, so the plan just saved counts as saved straight away.
+  const matchesSaved = showSaved && response !== undefined && savedPlan !== undefined && samePlan(savedPlan, response.optimized.plan);
+  const stopsLine = response?.optimized.metrics.output_per_hour === 0 ? "Allow more moves first: this plan stops the line." : null;
   const problem = error
     ? {
         title: error.status === 409 ? "The line can't run with these people" : "No plan right now",
@@ -95,11 +121,20 @@ export function MorningPlan() {
               </div>
               <div>
                 <FactBox response={response} absentNames={absentList.map(workerName)} />
-                <PrintSheetButton
-                  plan={response.optimized.plan}
-                  busy={loading}
-                  unavailable={response.optimized.metrics.output_per_hour === 0 ? "Allow more moves first: this plan stops the line." : null}
-                />
+                <div className="mt-6 space-y-5">
+                  <StartDayButton
+                    day={data.day}
+                    today={today}
+                    plan={response.optimized.plan}
+                    matches={matchesSaved}
+                    absent={absentList}
+                    maxMoves={maxMoves}
+                    busy={loading}
+                    unavailable={stopsLine}
+                    onStarted={setToday}
+                  />
+                  <PrintSheetButton plan={response.optimized.plan} busy={loading} unavailable={stopsLine} primary={matchesSaved} />
+                </div>
               </div>
             </div>
             <div className="mt-12 lg:mt-16">

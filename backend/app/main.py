@@ -8,22 +8,24 @@ Then open http://127.0.0.1:8000/docs to try every endpoint in the browser.
 from __future__ import annotations
 
 from datetime import date
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.data_loader import load_line, load_style
 from app.digit_model import load_digit_model
 from app.domain import Line, LinePlan, Style
-from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, without_workers
+from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, balance_line
 from app.quick_fix import supervisor_quick_fix
-from app.sheet_layout import layout_for
+from app.sheet_layout import MAX_HOURS, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
+from app.storage import DayLocked, DayNotStarted, DayRecord, Source, StepCount, Store, default_store
 
-app = FastAPI(title="LineSathi API", version="0.3.0")
+app = FastAPI(title="LineSathi API", version="0.4.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -47,6 +49,26 @@ class PlanOption(BaseModel):
 class SheetRequest(BaseModel):
     plan: LinePlan = Field(description="The seating plan to print, usually today's optimized plan.")
     day: date = Field(description="The date printed on the sheet, in the factory's time zone.")
+
+
+class StartDayRequest(BaseModel):
+    absent: list[str] = Field(default_factory=list, description="Ids of workers who are absent today.")
+    max_moves: int | None = Field(default=None, ge=0, description="The move limit the plan was made with, so the screen can show the same choice again.")
+    plan: LinePlan = Field(description="The plan the supervisor chose for the morning.")
+
+
+class SaveHourRequest(BaseModel):
+    source: Source = Field(description="photo if the numbers were read off the sheet, typed if entered by hand.")
+    counts: list[StepCount] = Field(min_length=1, description="One entry per step that has a number for this hour.")
+
+
+def get_store() -> Store:
+    """The database, handed to each endpoint that needs it. Tests swap in a temporary one."""
+    return default_store()
+
+
+StoreDep = Annotated[Store, Depends(get_store)]
+HourIndex = Annotated[int, Path(ge=0, lt=MAX_HOURS, description="0 = the first working hour (8–9).")]
 
 
 class PlanResponse(BaseModel):
@@ -89,7 +111,11 @@ def make_plan(request: PlanRequest) -> PlanResponse:
         optimized = balance_line(style, line, absent, settings=BalanceSettings(max_moves=request.max_moves))
     except NoFeasiblePlan as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    return compare_plans(style, line, absent, optimized)
 
+
+def compare_plans(style: Style, line: Line, absent: set[str], optimized: BalanceResult) -> PlanResponse:
+    """The chosen plan next to the usual seating and the quick fix, for the same absences."""
     quick_plan = supervisor_quick_fix(style, line, absent)
     return PlanResponse(
         usual_full_line=evaluate_plan(style, line, line.standard_plan),
@@ -153,3 +179,84 @@ async def read_sheet_photo_endpoint(request: Request) -> SheetReading:
         return await run_in_threadpool(read_sheet_photo, photo, layout, load_digit_model())
     except SheetPhotoError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.get("/api/days/{day}")
+def get_day(day: date, store: StoreDep) -> DayRecord | None:
+    """A saved day: who was absent, its plan, and every confirmed hour so far. null if it hasn't been started."""
+    return store.get_day(load_line().id, day)
+
+
+@app.get("/api/days/{day}/plan", responses={404: {"description": "The day hasn't been started."}})
+def get_day_plan(day: date, store: StoreDep) -> PlanResponse:
+    """The plan saved for the day, shown like /api/plan's answer.
+
+    Not solved again: the solver can find several equally good seatings, and
+    people are already sitting in the saved one.
+    """
+    style, line = load_style(), load_line()
+    record = store.get_day(line.id, day)
+    if record is None:
+        raise HTTPException(status_code=404, detail="This day hasn't been started yet.")
+    current = record.plans[-1]
+    absent = set(record.absent)
+    saved = BalanceResult(
+        plan=current.plan,
+        metrics=current.metrics,
+        moves=list_moves(line, line.standard_plan, current.plan, absent),
+        status="saved",
+        solve_seconds=0,
+    )
+    return compare_plans(style, line, absent, saved)
+
+
+@app.put("/api/days/{day}")
+def start_day(day: date, request: StartDayRequest, store: StoreDep) -> DayRecord:
+    """Start the day with the chosen plan. Allowed again, to change the plan, until the first hour is saved."""
+    style, line = load_style(), load_line()
+    absent = set(request.absent)
+
+    unknown = absent - {w.id for w in line.workers}
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown worker ids: {', '.join(sorted(unknown))}")
+    working_while_absent = sorted(absent & set(request.plan.allocations))
+    if working_while_absent:
+        names = ", ".join(line.worker(w).name for w in working_while_absent)
+        raise HTTPException(status_code=422, detail=f"Marked absent but given jobs in the plan: {names}")
+    problems = validate_plan(style, line, request.plan)
+    if problems:
+        raise HTTPException(status_code=422, detail=f"The plan breaks the line's rules: {'; '.join(problems[:3])}")
+
+    metrics = evaluate_plan(style, line, request.plan)
+    if metrics.output_per_hour <= 0:
+        stopped = style.operation(metrics.bottleneck_operation_id).name
+        raise HTTPException(status_code=422, detail=f"This plan stops the line: nobody is on {stopped}.")
+
+    try:
+        return store.start_day(line.id, day, sorted(absent), request.max_moves, request.plan, metrics)
+    except DayLocked as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.put("/api/days/{day}/hours/{hour}")
+def save_hour(day: date, hour: HourIndex, request: SaveHourRequest, store: StoreDep) -> DayRecord:
+    """Save one hour's numbers after the supervisor has checked them. Saving the same hour again replaces it."""
+    operation_ids = [c.operation_id for c in request.counts]
+    unknown = set(operation_ids) - {op.id for op in load_style().operations}
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown operation ids: {', '.join(map(str, sorted(unknown)))}")
+    repeated = sorted({op for op in operation_ids if operation_ids.count(op) > 1})
+    if repeated:
+        raise HTTPException(status_code=422, detail=f"Each step can appear once. Repeated: {', '.join(map(str, repeated))}")
+
+    try:
+        return store.save_hour(load_line().id, day, hour, request.source, request.counts)
+    except DayNotStarted as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.delete("/api/days/{day}", status_code=204)
+def delete_day(day: date, store: StoreDep) -> Response:
+    """Forget a day and everything saved for it (used by the demo's reset)."""
+    store.delete_day(load_line().id, day)
+    return Response(status_code=204)

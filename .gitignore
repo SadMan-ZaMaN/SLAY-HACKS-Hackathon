@@ -21,8 +21,9 @@ venv/
 node_modules/
 dist/
 
-# Local databases
+# Local databases (backend/linesathi.db holds the saved days)
 *.db
+*.db-journal
 *.sqlite3
 
 # OS

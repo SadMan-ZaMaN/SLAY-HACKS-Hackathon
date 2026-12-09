@@ -18,6 +18,10 @@ export function todayLabel(date = new Date()): string {
   return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(date);
 }
 
+/** A saved time on the phone's own clock, e.g. "8:05 AM". */
+export const clockTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
 /**
  * Today's date as YYYY-MM-DD in the user's own time zone. Not toISOString(),
  * which uses UTC: in Dhaka (UTC+6) that still says yesterday until 6 in the morning.

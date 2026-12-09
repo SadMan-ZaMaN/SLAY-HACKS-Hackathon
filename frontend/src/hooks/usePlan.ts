@@ -17,12 +17,16 @@ const WAIT_MS = 350;
  * - it waits 350 ms after the last change, so tapping three names sends one request, not three;
  * - it cancels the previous request, so an old, slow answer can never replace a newer one.
  * The last good answer stays on screen while the new one is calculated.
+ *
+ * With savedDay set, it shows the plan saved for that day instead of solving
+ * again: the solver can find several equally good seatings, and people are
+ * already sitting in the saved one.
  */
-export function usePlan(absent: string[], maxMoves: number | null, enabled: boolean) {
+export function usePlan(absent: string[], maxMoves: number | null, enabled: boolean, savedDay: string | null = null) {
   const [result, setResult] = useState<PlanResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
-  const key = JSON.stringify([absent, maxMoves]);
+  const key = JSON.stringify([absent, maxMoves, savedDay]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -30,8 +34,8 @@ export function usePlan(absent: string[], maxMoves: number | null, enabled: bool
     setLoading(true);
 
     const timer = window.setTimeout(() => {
-      api
-        .plan({ absent, max_moves: maxMoves }, controller.signal)
+      const request = savedDay ? api.savedPlan(savedDay, controller.signal) : api.plan({ absent, max_moves: maxMoves }, controller.signal);
+      request
         .then((response) => {
           setResult({ response, maxMoves });
           setError(null);

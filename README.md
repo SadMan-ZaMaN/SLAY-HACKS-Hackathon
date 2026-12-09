@@ -11,6 +11,8 @@ npm run dev     # starts the API and the web app together
 
 Then open http://localhost:5173. Press `Ctrl+C` to stop both.
 
+The app saves each working day (plan and hourly counts) in `backend/linesathi.db`, which is not committed. Delete it to start over.
+
 | Command | What it does |
 |---|---|
 | `npm run dev` | API on port 8000 (restarts when backend code changes) and the web app on port 5173 |

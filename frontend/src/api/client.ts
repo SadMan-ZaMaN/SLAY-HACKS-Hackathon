@@ -1,4 +1,4 @@
-import type { LineOverview, PlanRequest, PlanResponse, SheetRequest, Style } from "./types";
+import type { DayRecord, LineOverview, PlanRequest, PlanResponse, SheetRequest, StartDayRequest, Style } from "./types";
 
 /** An error the user should see, with the HTTP status (0 = no connection). */
 export class ApiError extends Error {
@@ -47,4 +47,10 @@ export const api = {
   plan: (body: PlanRequest, signal?: AbortSignal) =>
     request<PlanResponse>("/api/plan", { method: "POST", body: JSON.stringify(body), signal }),
   sheet: (body: SheetRequest) => requestFile("/api/sheet", { method: "POST", body: JSON.stringify(body) }),
+  /** A saved day (date as YYYY-MM-DD), or null if it hasn't been started. */
+  day: (day: string) => request<DayRecord | null>(`/api/days/${day}`),
+  /** The plan saved for a started day, in the same shape as plan(). */
+  savedPlan: (day: string, signal?: AbortSignal) => request<PlanResponse>(`/api/days/${day}/plan`, { signal }),
+  startDay: (day: string, body: StartDayRequest) =>
+    request<DayRecord>(`/api/days/${day}`, { method: "PUT", body: JSON.stringify(body) }),
 };
