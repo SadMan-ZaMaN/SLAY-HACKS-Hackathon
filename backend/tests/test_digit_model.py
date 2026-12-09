@@ -51,3 +51,12 @@ def test_model_card_matches_the_model_file():
     assert card["sha256"] == hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest()
     assert card["input"]["shape"] == ["batch", 1, 28, 28]
     assert card["test_accuracy"] >= 0.99
+
+
+def test_the_sure_threshold_comes_from_the_model_card():
+    card = json.loads(MODEL_PATH.with_suffix(".json").read_text(encoding="utf-8"))
+    assert 0.5 <= card["sure_threshold"] <= 0.95
+    assert load_digit_model().sure_threshold == card["sure_threshold"]
+    # The rule it was picked by held on the validation sets.
+    chosen = next(row for row in card["calibration"] if row["threshold"] == card["sure_threshold"])
+    assert min(chosen["right_when_sure"]) >= 0.998

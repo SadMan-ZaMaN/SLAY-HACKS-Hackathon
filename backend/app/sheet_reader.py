@@ -27,7 +27,7 @@ ALIGN_MARGIN_MM = 1.0  # blank space around the box frames in the alignment temp
 ALIGN_SEARCH_MM = 3.0  # how far a box group may have drifted from where the page says (paper bends)
 ALIGN_FINE_MM = 0.75  # second pass: fine-tuning around the first estimate
 ALIGN_FINE_MAX_PX = 3  # ...but a group may only differ this much from its neighbours
-ALIGN_INK_CAP = 0.45  # see align()
+ALIGN_INK_CAP = 0.45  # see frame_lines()
 ALIGN_MIN_SCORE = 0.25  # a weaker match than this is ignored; neighbours decide instead
 INSET_MM = 0.5  # cut this far inside each box, so its printed frame stays out of the crop
 
@@ -35,7 +35,6 @@ INK_LEVEL = 0.22  # how much darker than the paper around it a pixel must be to 
 SPECK_MM2 = 0.12  # blobs smaller than this are dust or camera noise
 EMPTY_MM2 = 0.45  # less ink than this: the box is empty
 FAINT_MM2 = 0.9  # between EMPTY and this: a faint mark, ask a person
-SURE = 0.9  # a digit read with less confidence than this is flagged
 EDGE_PX = 3  # see clean_box()
 
 CORNER_NAMES = {0: "top left", 1: "top right", 2: "bottom right", 3: "bottom left"}
@@ -218,6 +217,23 @@ def neighbour_median(offsets: np.ndarray, trusted: np.ndarray) -> np.ndarray:
     return field
 
 
+def frame_lines(ink: np.ndarray) -> np.ndarray:
+    """Only the long straight lines of the page: box frames and table rules.
+
+    Handwriting inside a box confuses the frame template, so we remove it first.
+    A morphological "opening" with a long, thin window keeps only marks that fill the
+    whole window: straight lines longer than it. Pen strokes are curves and short
+    bars, so they vanish; a box edge (4.9 mm across, 5.6 mm tall) survives.
+    The ink is capped first, so a thick black rule (the bottom of the table) can't
+    outweigh the grey box frames, and blurred a little, so a line that isn't
+    perfectly level still fills the window.
+    """
+    lines = cv2.GaussianBlur(np.minimum(ink, ALIGN_INK_CAP), (0, 0), 1.0)
+    horizontal = cv2.morphologyEx(lines, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (px(3.5), 1)))
+    vertical = cv2.morphologyEx(lines, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, px(4.5))))
+    return np.maximum(horizontal, vertical)
+
+
 def align(ink: np.ndarray, layout: SheetLayout) -> np.ndarray:
     """How far each group of three boxes sits from where the layout says, in px (x, y).
 
@@ -229,9 +245,7 @@ def align(ink: np.ndarray, layout: SheetLayout) -> np.ndarray:
     A group whose match is weak or odd (a scribble over the frame) keeps the estimate.
     """
     template = group_template(layout)
-    # Cap the ink: the printed box frames are grey, and a thick black rule next to
-    # them (the bottom of the table) must not outweigh them in the match.
-    lines = np.minimum(ink, ALIGN_INK_CAP)
+    lines = frame_lines(ink)
     start = np.zeros((len(layout.rows), len(layout.hours), 2), np.float32)
 
     wide, wide_scores = match_groups(lines, layout, template, start, ALIGN_SEARCH_MM)
@@ -331,7 +345,7 @@ def read_straightened(sheet: Straightened, layout: SheetLayout, model: DigitMode
             filled = [i for i, v in enumerate(per_box) if v is not None]
             if filled and filled != list(range(filled[0], filled[-1] + 1)):
                 reasons.append("gap")  # e.g. [1][ ][7]: was something missed?
-            if any(v is not None and v[1] < SURE for v in per_box):
+            if any(v is not None and v[1] < model.sure_threshold for v in per_box):
                 reasons.append("unsure")
             value = int("".join(str(v[0]) for v in per_box if v is not None)) if filled else None
             confidence = min((v[1] for v in per_box if v is not None), default=1.0)

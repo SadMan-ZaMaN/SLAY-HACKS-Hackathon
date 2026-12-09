@@ -85,6 +85,8 @@ class Augment:
     ink_strength: tuple[float, float] = (0.55, 1.0)  # faint pen or a dark one
     paper_tint: float = 0.08  # paper that isn't perfectly blank after thresholding
     noise: float = 0.06  # camera grain
+    elastic_chance: float = 0.3  # wobble the strokes, as a hand does
+    elastic_pixels: tuple[float, float] = (0.3, 0.8)
 
 
 def _uniform(n: int, low: float, high: float, generator: torch.Generator) -> torch.Tensor:
@@ -98,7 +100,8 @@ def _chance(n: int, p: float, generator: torch.Generator) -> torch.Tensor:
 def augment(images: torch.Tensor, generator: torch.Generator, settings: Augment = Augment()) -> torch.Tensor:
     """Randomly changed copies of a batch of (N, 1, 28, 28) images. The labels don't change."""
     s, n = settings, images.shape[0]
-    out = _move(images, s, generator)
+    out = _elastic(images, s, generator)
+    out = _move(out, s, generator)
 
     # Stroke weight. "Dilate" (max of each 3x3 neighbourhood) fattens strokes,
     # "erode" (min) thins them. Blending part of the way keeps it from overdoing it.
@@ -142,6 +145,28 @@ def _move(images: torch.Tensor, s: Augment, generator: torch.Generator) -> torch
     return F.grid_sample(images, grid, mode="bilinear", padding_mode="zeros", align_corners=False)
 
 
+def _elastic(images: torch.Tensor, s: Augment, generator: torch.Generator) -> torch.Tensor:
+    """Elastic distortion (Simard et al., 2003): push every pixel a little, in a
+    direction that changes smoothly across the image. Strokes bend and wobble the
+    way a hand makes them, so even a font's digit starts to look handwritten."""
+    n = images.shape[0]
+    field = torch.rand((n, 2, 28, 28), generator=generator) * 2 - 1  # random push, x and y
+    kernel = _gaussian_kernel_1d(sigma=4.0)  # wide: neighbouring pixels move together
+    field = F.conv2d(field, kernel.view(1, 1, 1, -1).expand(2, 1, 1, -1), padding=(0, 6), groups=2)
+    field = F.conv2d(field, kernel.view(1, 1, -1, 1).expand(2, 1, -1, 1), padding=(6, 0), groups=2)  # smooth it
+    field = field / field.flatten(1).std(dim=1).clamp_min(1e-6).view(n, 1, 1, 1)
+    strength = _uniform(n, *s.elastic_pixels, generator) * (2 / 28)  # pixels -> grid units
+    field = field * (strength.view(n, 1, 1, 1) * _chance(n, s.elastic_chance, generator))
+    identity = F.affine_grid(torch.eye(2, 3).expand(n, 2, 3), list(images.shape), align_corners=False)
+    return F.grid_sample(images, identity + field.permute(0, 2, 3, 1), padding_mode="zeros", align_corners=False)
+
+
+def _gaussian_kernel_1d(sigma: float) -> torch.Tensor:
+    x = torch.arange(-6, 7, dtype=torch.float32)
+    g = torch.exp(-(x**2) / (2 * sigma**2))
+    return g / g.sum()
+
+
 def _gaussian_kernel(sigma: float) -> torch.Tensor:
     x = torch.tensor([-1.0, 0.0, 1.0])
     g = torch.exp(-(x**2) / (2 * sigma**2))
@@ -165,11 +190,16 @@ def _edge_lines(images: torch.Tensor, p: float, generator: torch.Generator) -> t
     return out
 
 
-def augmented_copy(split: Split, seed: int) -> Split:
+# Font digits get the full treatment: almost always wobbled, more strongly.
+FONT_AUGMENT = Augment(elastic_chance=0.9, elastic_pixels=(0.4, 1.0))
+
+
+def augmented_copy(split: Split, seed: int, settings: Augment = Augment(), copies: int = 1) -> Split:
     """A fixed augmented version of a split, the same on every run: a harder exam."""
     generator = torch.Generator().manual_seed(seed)
-    images = torch.cat([augment(chunk, generator) for chunk in split.images.split(2_000)])
-    return Split(images, split.labels)
+    images = split.images.repeat(copies, 1, 1, 1)
+    labels = split.labels.repeat(copies)
+    return Split(torch.cat([augment(chunk, generator, settings) for chunk in images.split(2_000)]), labels)
 
 
 def steps_for(n: int, batch_size: int) -> int:

@@ -1,6 +1,7 @@
 r"""Check the sheet reader on real photos of filled-in answer keys. From the backend folder:
 
     .venv\Scripts\python scripts\evaluate_photos.py      (or, from the root: npm run sheets:check)
+    .venv\Scripts\python scripts\evaluate_photos.py --model path\to\other.onnx   (compare another model)
 
 Reads every photo in sheet-photos/ (JPEG or PNG). The first letter of the file name
 says which answer key it was copied from: A-1.jpg, a-daylight.jpg and A_2.png all use
@@ -16,6 +17,7 @@ sheet-photos/checked/:
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from dataclasses import dataclass, field
@@ -28,7 +30,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))  # so `app` can be imported when run as a script
 
 from app.data_loader import load_line, load_style  # noqa: E402
-from app.digit_model import load_digit_model
+from app.digit_model import DigitModel, load_digit_model
 from app.sheet_layout import layout_for
 from app.sheet_reader import PX_PER_MM, SheetPhotoError, read_straightened, straighten_photo
 
@@ -118,7 +120,13 @@ def main() -> None:
     if not photos:
         sys.exit(f"No photos in {PHOTOS}. See sheet-photos/README.md.")
     style, line = load_style(), load_line()
-    layout, model = layout_for(style, line), load_digit_model()
+    parser = argparse.ArgumentParser(description="Check the sheet reader on real photos.")
+    parser.add_argument("--model", type=Path, help="another .onnx model to try instead of the app's (to compare)")
+    args = parser.parse_args()
+    layout = layout_for(style, line)
+    model = DigitModel(args.model) if args.model else load_digit_model()
+    if args.model:
+        print(f"model: {args.model}")
     CHECKED.mkdir(exist_ok=True)
 
     print(f"{'photo':24} {'numbers':>7} {'right':>7} {'flagged':>8} {'missed':>7} {'ghosts':>6} {'digits':>7}")

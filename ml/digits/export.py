@@ -26,9 +26,10 @@ import onnx
 import onnxruntime as ort
 import torch
 
-from digits.data import ML_DIR, load_splits
+from digits.data import FONT_AUGMENT, ML_DIR, Split, augmented_copy, load_splits
+from digits.fonts import render_glyphs, split_glyphs
 from digits.model import DeployedDigitCNN, DigitCNN
-from digits.train import RUNS_DIR
+from digits.train import EXAM_SEED, RUNS_DIR
 
 REPO_DIR = ML_DIR.parent
 MODELS_DIR = REPO_DIR / "backend" / "app" / "models"
@@ -41,6 +42,35 @@ def newest_run() -> Path:
     if not runs:
         sys.exit("No trained runs in ml/runs. Train first: python -m digits.train")
     return runs[-1]
+
+
+SURE_TARGET = 0.998  # a "sure" digit must be right at least this often...
+THRESHOLDS = [round(0.5 + 0.05 * i, 2) for i in range(10)]  # ...at the lowest of these thresholds that manages it
+
+
+def calibrate(session: ort.InferenceSession) -> tuple[float, list[dict]]:
+    """Pick how sure the model must be before the app skips the human check.
+
+    Measured on the validation sets (augmented MNIST and held-back fonts), never on
+    the test set or real photos: the threshold is a choice, and choices are made on
+    validation data.
+    """
+    _, val, _ = load_splits()
+    _, font_val = split_glyphs(render_glyphs())
+    sets = [
+        augmented_copy(val, EXAM_SEED),
+        augmented_copy(Split(font_val.images, font_val.labels), EXAM_SEED, FONT_AUGMENT, copies=25),
+    ]
+    scored = []
+    for split in sets:
+        chances = session.run(None, {"images": split.images.numpy()})[0]
+        scored.append((chances.max(axis=1), chances.argmax(axis=1) == split.labels.numpy()))
+    table = []
+    for t in THRESHOLDS:
+        rows = [(float((c >= t).mean()), float(ok[c >= t].mean())) for c, ok in scored]
+        table.append({"threshold": t, "share_sure": [r[0] for r in rows], "right_when_sure": [r[1] for r in rows]})
+    chosen = next((row["threshold"] for row in table if min(row["right_when_sure"]) >= SURE_TARGET), THRESHOLDS[-1])
+    return chosen, table
 
 
 def sha256(path: Path) -> str:
@@ -86,6 +116,7 @@ def main() -> None:
     if largest_gap > 1e-4 or same_answers < 1.0 or not all(np.allclose(b, expected[: len(b)], atol=1e-4) for b in odd_batches):
         sys.exit(f"Export does not match PyTorch: largest gap {largest_gap:.2e}, same answers {same_answers:.2%}")
     onnx_accuracy = float((got.argmax(1) == test.labels.numpy()).mean())
+    sure_threshold, calibration = calibrate(session)
 
     card = {
         "file": onnx_path.name,
@@ -99,12 +130,27 @@ def main() -> None:
             "framing": "MNIST style: digit scaled to fit a 20x20 box, centre of mass at the image centre",
         },
         "output": {"name": "probabilities", "shape": ["batch", 10], "meaning": "chance of each digit 0-9; each row sums to 1"},
-        "trained_on": "MNIST training digits (54,000; 6,000 more held out for validation), randomly augmented",
+        "trained_on": (
+            "MNIST training digits (54,000; 6,000 more held out for validation), randomly augmented"
+            + (
+                f", plus {metrics['settings']['font_glyphs_train']} print-style digits rendered from free (OFL)"
+                " handwriting and print fonts, with elastic distortion"
+                if metrics["settings"].get("font_share")
+                else ""
+            )
+        ),
+        "val_fonts_accuracy": round(metrics["val_fonts_accuracy_best_epoch"], 4) if "val_fonts_accuracy_best_epoch" in metrics else None,
         "test_accuracy": round(onnx_accuracy, 4),
         "test_hard_accuracy": round(metrics["test_hard_accuracy"], 4),
         "test_hard_accuracy_when_confident": round(metrics["test_hard_accuracy_when_confident"], 4),
         "test_hard_share_confident": round(metrics["test_hard_share_confident"], 4),
         "confident_means": "probability of at least 0.9",
+        "sure_threshold": sure_threshold,
+        "sure_threshold_rule": (
+            f"lowest of {THRESHOLDS[0]}..{THRESHOLDS[-1]} at which digits that sure are right at least "
+            f"{SURE_TARGET:.1%} of the time on both validation sets (augmented MNIST, held-out fonts)"
+        ),
+        "calibration": calibration,
         "run": run_dir.name,
         "best_epoch": metrics["best_epoch"],
         "opset": opset,
@@ -122,6 +168,7 @@ def main() -> None:
     print(f"exported {run_dir.name} -> {onnx_path.relative_to(REPO_DIR)} ({card['bytes'] / 1e6:.1f} MB, opset {opset})")
     print(f"matches PyTorch: largest gap {largest_gap:.1e}, same answer on all {len(test):,} test digits")
     print(f"ONNX test accuracy {onnx_accuracy:.2%}")
+    print(f"sure threshold {sure_threshold} (digits less sure than this are flagged for a person)")
     print(f"fixture -> {FIXTURE.relative_to(REPO_DIR)}")
 
 

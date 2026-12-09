@@ -9,6 +9,7 @@ Retrain and re-export from the ml folder; this file doesn't change.
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,6 +24,10 @@ class DigitModel:
     def __init__(self, path: Path = MODEL_PATH):
         self.session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
+        # How sure a reading must be to skip the human check. It belongs to the model
+        # (export.py calibrates it on validation data), so it lives in the model card.
+        card = path.with_suffix(".json")
+        self.sure_threshold = float(json.loads(card.read_text(encoding="utf-8")).get("sure_threshold", 0.9)) if card.exists() else 0.9
 
     def probabilities(self, images: np.ndarray) -> np.ndarray:
         """(N, 10): the chance of each digit, for a stack of (N, 28, 28) or (N, 1, 28, 28) images."""

@@ -1,6 +1,6 @@
 {
   "file": "digit_cnn.onnx",
-  "sha256": "dc04e5aa3c3ae0a4db1f9e1ab58c37eb6cd43cafa95052964cc012bc94ea2f75",
+  "sha256": "8a951c251dfeffcce51820b8deac8f81b8abac205220c138ab02eba76dc1eb60",
   "bytes": 1901473,
   "input": {
     "name": "images",
@@ -22,16 +22,131 @@
     ],
     "meaning": "chance of each digit 0-9; each row sums to 1"
   },
-  "trained_on": "MNIST training digits (54,000; 6,000 more held out for validation), randomly augmented",
-  "test_accuracy": 0.9954,
-  "test_hard_accuracy": 0.9933,
-  "test_hard_accuracy_when_confident": 0.9998,
-  "test_hard_share_confident": 0.9169,
+  "trained_on": "MNIST training digits (54,000; 6,000 more held out for validation), randomly augmented, plus 560 print-style digits rendered from free (OFL) handwriting and print fonts, with elastic distortion",
+  "val_fonts_accuracy": 0.995,
+  "test_accuracy": 0.9959,
+  "test_hard_accuracy": 0.9925,
+  "test_hard_accuracy_when_confident": 0.9996,
+  "test_hard_share_confident": 0.9012,
   "confident_means": "probability of at least 0.9",
-  "run": "20261207-233705",
+  "sure_threshold": 0.8,
+  "sure_threshold_rule": "lowest of 0.5..0.95 at which digits that sure are right at least 99.8% of the time on both validation sets (augmented MNIST, held-out fonts)",
+  "calibration": [
+    {
+      "threshold": 0.5,
+      "share_sure": [
+        0.9911666666666666,
+        0.998
+      ],
+      "right_when_sure": [
+        0.9917605515385909,
+        0.9959919839679359
+      ]
+    },
+    {
+      "threshold": 0.55,
+      "share_sure": [
+        0.9853333333333333,
+        0.997
+      ],
+      "right_when_sure": [
+        0.9937415426251691,
+        0.995987963891675
+      ]
+    },
+    {
+      "threshold": 0.6,
+      "share_sure": [
+        0.9818333333333333,
+        0.995
+      ],
+      "right_when_sure": [
+        0.9949074859955865,
+        0.9979899497487437
+      ]
+    },
+    {
+      "threshold": 0.65,
+      "share_sure": [
+        0.9761666666666666,
+        0.994
+      ],
+      "right_when_sure": [
+        0.9957316032098343,
+        0.9979879275653923
+      ]
+    },
+    {
+      "threshold": 0.7,
+      "share_sure": [
+        0.9686666666666667,
+        0.992
+      ],
+      "right_when_sure": [
+        0.9969029593943565,
+        0.998991935483871
+      ]
+    },
+    {
+      "threshold": 0.75,
+      "share_sure": [
+        0.9603333333333334,
+        0.989
+      ],
+      "right_when_sure": [
+        0.9973967372440125,
+        1.0
+      ]
+    },
+    {
+      "threshold": 0.8,
+      "share_sure": [
+        0.9493333333333334,
+        0.981
+      ],
+      "right_when_sure": [
+        0.9980688202247191,
+        1.0
+      ]
+    },
+    {
+      "threshold": 0.85,
+      "share_sure": [
+        0.934,
+        0.973
+      ],
+      "right_when_sure": [
+        0.9987508922198429,
+        1.0
+      ]
+    },
+    {
+      "threshold": 0.9,
+      "share_sure": [
+        0.8963333333333333,
+        0.948
+      ],
+      "right_when_sure": [
+        0.9994421718110822,
+        1.0
+      ]
+    },
+    {
+      "threshold": 0.95,
+      "share_sure": [
+        0.7418333333333333,
+        0.799
+      ],
+      "right_when_sure": [
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "run": "20261209-233417",
   "best_epoch": 8,
   "opset": 20,
-  "exported": "2026-12-07",
+  "exported": "2026-12-09",
   "versions": {
     "python": "3.13.2",
     "torch": "2.15.0+cpu",
