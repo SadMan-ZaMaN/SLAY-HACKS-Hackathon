@@ -6,7 +6,7 @@ stored as JSON text, because the app always reads them whole. Counts get a table
 of their own, because the hourly analysis and skill learning look them up one
 step at a time.
 
-Tables (the exact columns are in migrations/001_days.sql):
+Tables (the exact columns are in migrations/*.sql):
     days    one row per line per date: who was absent, when the day started
     plans   the plan in force from a given hour; the morning plan starts at hour 0
     hours   one row per confirmed hour: where the numbers came from, and when
@@ -68,6 +68,7 @@ class HourRecord(BaseModel):
     hour: int = Field(description="0 = the first working hour.")
     label: str = Field(description='The hour as printed on the sheet, e.g. "8–9".')
     source: Source
+    unusual: bool = Field(description="Marked by the supervisor (power cut, breakdown...): skill learning skips it.")
     confirmed_at: datetime
     counts: list[StepCount]
 
@@ -155,7 +156,9 @@ class Store:
             )
             return _require_day(db, line_id, day)
 
-    def save_hour(self, line_id: str, day: date, hour: int, source: Source, counts: list[StepCount]) -> DayRecord:
+    def save_hour(
+        self, line_id: str, day: date, hour: int, source: Source, counts: list[StepCount], unusual: bool = False
+    ) -> DayRecord:
         """Saves one hour's confirmed numbers, replacing any saved before for that hour."""
         if not 0 <= hour < MAX_HOURS:
             raise ValueError(f"hour must be 0 to {MAX_HOURS - 1}, not {hour}")
@@ -167,14 +170,20 @@ class Store:
             # Deleting the hour deletes its counts too (ON DELETE CASCADE).
             db.execute("DELETE FROM hours WHERE day_id = ? AND hour = ?", (day_id, hour))
             db.execute(
-                "INSERT INTO hours (day_id, hour, source, confirmed_at) VALUES (?, ?, ?, ?)",
-                (day_id, hour, source, _now()),
+                "INSERT INTO hours (day_id, hour, source, unusual, confirmed_at) VALUES (?, ?, ?, ?, ?)",
+                (day_id, hour, source, int(unusual), _now()),
             )
             db.executemany(
                 "INSERT INTO counts (day_id, hour, operation_id, pieces, read_as) VALUES (?, ?, ?, ?, ?)",
                 [(day_id, hour, c.operation_id, c.pieces, c.read_as) for c in counts],
             )
             return _require_day(db, line_id, day)
+
+    def all_days(self, line_id: str) -> list[DayRecord]:
+        """Every saved day of a line, oldest first: the history skill learning learns from."""
+        with self._connect() as db:
+            dates = [row["day"] for row in db.execute("SELECT day FROM days WHERE line_id = ? ORDER BY day", (line_id,))]
+            return [_require_day(db, line_id, date.fromisoformat(d)) for d in dates]
 
     def delete_day(self, line_id: str, day: date) -> bool:
         """Removes a day and everything saved for it. Returns False if there was nothing to remove."""
@@ -260,6 +269,7 @@ def _load_day(db: sqlite3.Connection, line_id: str, day: date) -> DayRecord | No
             hour=h["hour"],
             label=labels[h["hour"]],
             source=h["source"],
+            unusual=bool(h["unusual"]),
             confirmed_at=h["confirmed_at"],
             counts=counts.get(h["hour"], []),
         )

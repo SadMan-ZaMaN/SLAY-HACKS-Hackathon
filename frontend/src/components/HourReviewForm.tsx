@@ -23,6 +23,8 @@ export interface HourDraft {
   label: string;
   source: "photo" | "typed";
   rows: DraftRow[];
+  /** A power cut, a breakdown...: saved, but no speeds are learned from it. */
+  unusual: boolean;
 }
 
 interface Props {
@@ -61,6 +63,7 @@ function reasonText(reason: DraftRow["reasons"][number], capacity: number | null
  */
 export function HourReviewForm({ draft, position, style, plan, workerName, onSave, onCancel }: Props) {
   const [rows, setRows] = useState(draft.rows);
+  const [unusual, setUnusual] = useState(draft.unusual);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -92,7 +95,7 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
     }
     setSaving(true);
     try {
-      await onSave({ ...draft, rows });
+      await onSave({ ...draft, rows, unusual });
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : "Couldn't save. Try again.");
       setSaving(false);
@@ -178,6 +181,21 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
           );
         })}
       </ol>
+
+      <label className="mt-6 flex max-w-[52ch] cursor-pointer items-start gap-3 border border-hairline bg-ground px-4 py-3 hover:bg-wash">
+        <input
+          type="checkbox"
+          checked={unusual}
+          onChange={(e) => setUnusual(e.target.checked)}
+          className="mt-0.5 size-5 shrink-0 cursor-pointer accent-ink"
+        />
+        <span>
+          <span className="block text-[15px] font-medium">Something unusual happened this hour</span>
+          <span className="mt-0.5 block text-[13px] leading-snug text-muted">
+            A power cut, a breakdown, a late start. The numbers are still saved, but the app won't learn anyone's speed from them.
+          </span>
+        </span>
+      </label>
 
       {/* Stays in view at the bottom of a phone screen while scrolling the 33 steps */}
       <div className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-hairline bg-ground/95 px-5 py-4 backdrop-blur sm:mx-0 sm:px-0">

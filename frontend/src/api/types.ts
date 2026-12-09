@@ -29,3 +29,4 @@ export type DayAnalysis = Schemas["DayAnalysis"];
 export type HourAnalysis = Schemas["HourAnalysis"];
 export type Suggestion = Schemas["Suggestion"];
 export type ChangePlanRequest = Schemas["ChangePlanRequest"];
+export type LearningSummary = Schemas["LearningSummary"];

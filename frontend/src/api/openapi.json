@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "paths": {
     "/api/health": {
@@ -66,7 +66,7 @@
     "/api/plan": {
       "post": {
         "summary": "Make Plan",
-        "description": "Today's best seating plan for the workers who came in.",
+        "description": "Today's best seating plan for the workers who came in, at the speeds learned so far.",
         "operationId": "make_plan_api_plan_post",
         "requestBody": {
           "content": {
@@ -859,6 +859,11 @@
             "type": "string",
             "title": "Label"
           },
+          "unusual": {
+            "type": "boolean",
+            "title": "Unusual",
+            "description": "Marked unusual by the supervisor (power cut, breakdown...)."
+          },
           "target": {
             "type": "number",
             "title": "Target",
@@ -905,6 +910,7 @@
         "required": [
           "hour",
           "label",
+          "unusual",
           "target",
           "finished",
           "bottleneck_operation_id",
@@ -933,6 +939,11 @@
             ],
             "title": "Source"
           },
+          "unusual": {
+            "type": "boolean",
+            "title": "Unusual",
+            "description": "Marked by the supervisor (power cut, breakdown...): skill learning skips it."
+          },
           "confirmed_at": {
             "type": "string",
             "format": "date-time",
@@ -951,6 +962,7 @@
           "hour",
           "label",
           "source",
+          "unusual",
           "confirmed_at",
           "counts"
         ],
@@ -988,6 +1000,45 @@
           "cells"
         ],
         "title": "HourReview"
+      },
+      "LearningSummary": {
+        "properties": {
+          "hours_used": {
+            "type": "integer",
+            "title": "Hours Used",
+            "description": "Counted hours that showed somebody's speed."
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days",
+            "description": "Days those hours came from."
+          },
+          "unusual_hours_skipped": {
+            "type": "integer",
+            "title": "Unusual Hours Skipped",
+            "description": "Hours marked unusual, left out on purpose."
+          },
+          "slower": {
+            "type": "integer",
+            "title": "Slower",
+            "description": "Worker-job speeds learned noticeably slower than the line file says."
+          },
+          "faster": {
+            "type": "integer",
+            "title": "Faster",
+            "description": "Worker-job speeds learned noticeably faster than the line file says."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours_used",
+          "days",
+          "unusual_hours_skipped",
+          "slower",
+          "faster"
+        ],
+        "title": "LearningSummary",
+        "description": "What plans learned from, for the whole line. Deliberately not per person."
       },
       "Line": {
         "properties": {
@@ -1364,6 +1415,19 @@
             ],
             "title": "Max Moves",
             "description": "Most workers the supervisor is willing to move."
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day",
+            "description": "The day being planned. Speeds are learned from the days saved before it; leave out to use every saved day."
           }
         },
         "type": "object",
@@ -1385,6 +1449,10 @@
           },
           "optimized": {
             "$ref": "#/components/schemas/BalanceResult"
+          },
+          "learning": {
+            "$ref": "#/components/schemas/LearningSummary",
+            "description": "What the speeds behind these numbers were learned from."
           }
         },
         "type": "object",
@@ -1392,7 +1460,8 @@
           "usual_full_line",
           "usual_after_absence",
           "quick_fix",
-          "optimized"
+          "optimized",
+          "learning"
         ],
         "title": "PlanResponse"
       },
@@ -1482,6 +1551,12 @@
             "minItems": 1,
             "title": "Counts",
             "description": "One entry per step that has a number for this hour."
+          },
+          "unusual": {
+            "type": "boolean",
+            "title": "Unusual",
+            "description": "Something unusual happened (power cut, breakdown): the numbers are kept, but no speeds are learned from them.",
+            "default": false
           }
         },
         "type": "object",

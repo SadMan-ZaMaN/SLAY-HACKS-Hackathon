@@ -61,6 +61,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const next = labels.findIndex((_, hour) => !saved.has(hour));
   const workerName = (id: string) => overview.line.workers.find((w) => w.id === id)?.name ?? id;
   const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? `Step ${id}`;
+  const unusual = new Set(today.hours.filter((h) => h.unusual).map((h) => h.hour));
   const finished = new Map((analysis?.hours ?? []).map((h) => [h.hour, h.finished] as const));
   const labelOf = (hour: number) => labels[hour] ?? `Hour ${hour + 1}`;
   const planFor = (hour: number) => (today.plans.filter((p) => p.from_hour <= hour).at(-1) ?? today.plans[0])?.plan ?? { allocations: {} };
@@ -111,7 +112,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
     const counts = draft.rows
       .filter((r) => r.value.trim() !== "")
       .map((r) => ({ operation_id: r.operationId, pieces: Number(r.value.trim()), read_as: r.readAs }));
-    setToday(await api.saveHour(day, draft.hour, { source: draft.source, counts }));
+    setToday(await api.saveHour(day, draft.hour, { source: draft.source, counts, unusual: draft.unusual }));
     savedInThisRound.current.push(draft.label);
     window.scrollTo(0, 0);
     if (mode.kind === "review" && mode.index + 1 < mode.queue.length) {
@@ -187,7 +188,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       )}
 
       <div className="mt-16 lg:mt-24">
-        <HourStrip labels={labels} saved={saved} next={next} finished={finished} onPick={typeHour} />
+        <HourStrip labels={labels} saved={saved} unusual={unusual} next={next} finished={finished} onPick={typeHour} />
       </div>
     </div>
   );
@@ -241,6 +242,7 @@ function fromReview(hour: HourReview): HourDraft {
     hour: hour.hour,
     label: hour.label,
     source: "photo",
+    unusual: false,
     rows: hour.cells.map((cell) => ({
       operationId: cell.operation_id,
       value: cell.value === null ? "" : String(cell.value),
@@ -258,6 +260,7 @@ function typedDraft(hour: number, label: string, operationIds: number[], existin
     hour,
     label,
     source: existing?.source ?? "typed",
+    unusual: existing?.unusual ?? false,
     rows: operationIds.map((id) => {
       const count = existing?.counts.find((c) => c.operation_id === id);
       return {

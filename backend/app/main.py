@@ -25,9 +25,10 @@ from app.quick_fix import supervisor_quick_fix
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
+from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, Source, StepCount, Store, default_store
 
-app = FastAPI(title="LineSathi API", version="0.6.0")
+app = FastAPI(title="LineSathi API", version="0.7.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -41,6 +42,9 @@ class LineOverview(BaseModel):
 class PlanRequest(BaseModel):
     absent: list[str] = Field(default_factory=list, description="Ids of workers who are absent today.")
     max_moves: int | None = Field(default=None, ge=0, description="Most workers the supervisor is willing to move.")
+    day: date | None = Field(
+        default=None, description="The day being planned. Speeds are learned from the days saved before it; leave out to use every saved day."
+    )
 
 
 class PlanOption(BaseModel):
@@ -67,6 +71,9 @@ class ChangePlanRequest(BaseModel):
 class SaveHourRequest(BaseModel):
     source: Source = Field(description="photo if the numbers were read off the sheet, typed if entered by hand.")
     counts: list[StepCount] = Field(min_length=1, description="One entry per step that has a number for this hour.")
+    unusual: bool = Field(
+        default=False, description="Something unusual happened (power cut, breakdown): the numbers are kept, but no speeds are learned from them."
+    )
 
 
 def get_store() -> Store:
@@ -75,6 +82,11 @@ def get_store() -> Store:
 
 
 StoreDep = Annotated[Store, Depends(get_store)]
+
+
+def learned(store: Store, style: Style, line: Line, day: date | None) -> Learning:
+    """The line with the speeds learned from the days saved before `day` (all saved days if None)."""
+    return learn(style, line, store.all_days(line.id), before=day)
 HourIndex = Annotated[int, Path(ge=0, lt=MAX_HOURS, description="0 = the first working hour (8–9).")]
 ChangeHour = Annotated[int, Path(ge=1, lt=MAX_HOURS, description="The first hour the new plan applies to. Hour 0 is the morning plan.")]
 
@@ -84,6 +96,7 @@ class PlanResponse(BaseModel):
     usual_after_absence: PlanMetrics = Field(description="Usual seating with the absent workers gone and nobody moved.")
     quick_fix: PlanOption = Field(description="The supervisor's rule of thumb, for comparison.")
     optimized: BalanceResult
+    learning: LearningSummary = Field(description="What the speeds behind these numbers were learned from.")
 
 
 @app.get("/api/health")
@@ -107,9 +120,11 @@ def get_line() -> LineOverview:
 
 
 @app.post("/api/plan")
-def make_plan(request: PlanRequest) -> PlanResponse:
-    """Today's best seating plan for the workers who came in."""
-    style, line = load_style(), load_line()
+def make_plan(request: PlanRequest, store: StoreDep) -> PlanResponse:
+    """Today's best seating plan for the workers who came in, at the speeds learned so far."""
+    style, file_line = load_style(), load_line()
+    learning = learned(store, style, file_line, request.day)
+    line = learning.line
     absent = set(request.absent)
 
     unknown = absent - {w.id for w in line.workers}
@@ -120,11 +135,11 @@ def make_plan(request: PlanRequest) -> PlanResponse:
         optimized = balance_line(style, line, absent, settings=BalanceSettings(max_moves=request.max_moves))
     except NoFeasiblePlan as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return compare_plans(style, line, absent, optimized)
+    return compare_plans(style, line, absent, optimized, learning.summary)
 
 
-def compare_plans(style: Style, line: Line, absent: set[str], optimized: BalanceResult) -> PlanResponse:
-    """The chosen plan next to the usual seating and the quick fix, for the same absences."""
+def compare_plans(style: Style, line: Line, absent: set[str], optimized: BalanceResult, learning: LearningSummary) -> PlanResponse:
+    """The chosen plan next to the usual seating and the quick fix, for the same absences and speeds."""
     quick_plan = supervisor_quick_fix(style, line, absent)
     return PlanResponse(
         usual_full_line=evaluate_plan(style, line, line.standard_plan),
@@ -135,6 +150,7 @@ def compare_plans(style: Style, line: Line, absent: set[str], optimized: Balance
             moves=list_moves(line, line.standard_plan, quick_plan, absent),
         ),
         optimized=optimized,
+        learning=learning,
     )
 
 
@@ -223,10 +239,12 @@ def get_day_plan(day: date, store: StoreDep) -> PlanResponse:
     Not solved again: the solver can find several equally good seatings, and
     people are already sitting in the saved one.
     """
-    style, line = load_style(), load_line()
-    record = store.get_day(line.id, day)
+    style, file_line = load_style(), load_line()
+    record = store.get_day(file_line.id, day)
     if record is None:
         raise HTTPException(status_code=404, detail="This day hasn't been started yet.")
+    learning = learned(store, style, file_line, day)
+    line = learning.line
     current = record.plans[-1]
     absent = set(record.absent)
     saved = BalanceResult(
@@ -236,7 +254,7 @@ def get_day_plan(day: date, store: StoreDep) -> PlanResponse:
         status="saved",
         solve_seconds=0,
     )
-    return compare_plans(style, line, absent, saved)
+    return compare_plans(style, line, absent, saved, learning.summary)
 
 
 def checked_metrics(style: Style, line: Line, plan: LinePlan, absent: set[str]) -> PlanMetrics:
@@ -264,7 +282,8 @@ def start_day(day: date, request: StartDayRequest, store: StoreDep) -> DayRecord
     """Start the day with the chosen plan. Allowed again, to change the plan, until the first hour is saved."""
     style, line = load_style(), load_line()
     absent = set(request.absent)
-    metrics = checked_metrics(style, line, request.plan, absent)
+    # What the plan promises at the speeds learned before today, the same speeds /api/plan planned with.
+    metrics = checked_metrics(style, learned(store, style, line, day).line, request.plan, absent)
     try:
         return store.start_day(line.id, day, sorted(absent), request.max_moves, request.plan, metrics)
     except DayLocked as error:
@@ -278,7 +297,7 @@ def change_plan(day: date, from_hour: ChangeHour, request: ChangePlanRequest, st
     record = store.get_day(line.id, day)
     if record is None:
         raise HTTPException(status_code=409, detail="This day hasn't been started. Save the morning plan first.")
-    metrics = checked_metrics(style, line, request.plan, set(record.absent))
+    metrics = checked_metrics(style, learned(store, style, line, day).line, request.plan, set(record.absent))
     try:
         return store.change_plan(line.id, day, from_hour, request.plan, metrics)
     except DayLocked as error:
@@ -292,7 +311,7 @@ def get_analysis(day: date, store: StoreDep) -> DayAnalysis:
     record = store.get_day(line.id, day)
     if record is None:
         raise HTTPException(status_code=404, detail="This day hasn't been started yet.")
-    return analyse_day(style, line, record)
+    return analyse_day(style, learned(store, style, line, day).line, record)
 
 
 @app.put("/api/days/{day}/hours/{hour}")
@@ -307,7 +326,7 @@ def save_hour(day: date, hour: HourIndex, request: SaveHourRequest, store: Store
         raise HTTPException(status_code=422, detail=f"Each step can appear once. Repeated: {', '.join(map(str, repeated))}")
 
     try:
-        return store.save_hour(load_line().id, day, hour, request.source, request.counts)
+        return store.save_hour(load_line().id, day, hour, request.source, request.counts, request.unusual)
     except DayNotStarted as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 

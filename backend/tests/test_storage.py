@@ -131,6 +131,22 @@ def test_deleting_a_day_removes_its_hours_and_counts_too(store):
             assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
+def test_an_hour_can_be_marked_unusual(store):
+    plan, metrics = standard()
+    store.start_day(LINE_ID, DAY, [], None, plan, metrics)
+    store.save_hour(LINE_ID, DAY, 0, "typed", counts(90))
+    day = store.save_hour(LINE_ID, DAY, 1, "typed", counts(40), unusual=True)
+    assert [h.unusual for h in day.hours] == [False, True]
+
+
+def test_all_days_come_back_oldest_first(store):
+    plan, metrics = standard()
+    for d in (date(2026, 12, 9), date(2026, 12, 7), date(2026, 12, 8)):
+        store.start_day(LINE_ID, d, [], None, plan, metrics)
+    store.start_day("line-b", DAY, [], None, plan, metrics)
+    assert [d.day.day for d in store.all_days(LINE_ID)] == [7, 8, 9]
+
+
 def test_the_migrations_folder_has_the_tables():
     assert sorted(f.name for f in MIGRATIONS_DIR.glob("*.sql"))[0] == "001_days.sql"
     assert "CREATE TABLE days" in MIGRATIONS[0]
@@ -161,6 +177,28 @@ def test_a_database_from_newer_code_is_refused(tmp_path):
         db.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
     with pytest.raises(RuntimeError, match="newer"):
         Store(path)
+
+
+def test_a_database_from_before_migration_2_is_upgraded_and_keeps_its_hours(tmp_path):
+    """Like the database on a laptop that ran the app before hours could be marked unusual."""
+    path = tmp_path / "old.db"
+    plan, metrics = standard()
+    with sqlite3.connect(path) as db:
+        db.executescript(f"{MIGRATIONS[0]} PRAGMA user_version = 1;")
+        db.execute("INSERT INTO days VALUES (1, ?, ?, '[]', NULL, '2026-12-09T02:00:00+00:00')", (LINE_ID, DAY.isoformat()))
+        db.execute(
+            "INSERT INTO plans VALUES (1, 0, 'morning', ?, ?, '2026-12-09T02:00:00+00:00')",
+            (plan.model_dump_json(), metrics.model_dump_json()),
+        )
+        db.execute("INSERT INTO hours VALUES (1, 0, 'typed', '2026-12-09T03:00:00+00:00')")
+        db.execute("INSERT INTO counts VALUES (1, 0, 1, 90, NULL)")
+
+    day = Store(path).get_day(LINE_ID, DAY)  # opening it runs migration 002
+
+    [hour] = day.hours
+    assert (hour.unusual, hour.counts[0].pieces) == (False, 90)
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
 
 
 # --- Through the API ---
@@ -232,6 +270,13 @@ def test_api_save_an_hour():
     [hour] = response.json()["hours"]
     assert hour["label"] == "8–9"
     assert hour["counts"][0] == {"operation_id": 1, "pieces": 92, "read_as": 82}
+    assert hour["unusual"] is False
+
+
+def test_api_save_an_unusual_hour():
+    client.put("/api/days/2026-12-10", json={"absent": [], "plan": plan_json()})
+    response = client.put("/api/days/2026-12-10/hours/3", json={"source": "typed", "unusual": True, "counts": [{"operation_id": 1, "pieces": 30}]})
+    assert response.json()["hours"][0]["unusual"] is True
 
 
 @pytest.mark.parametrize(

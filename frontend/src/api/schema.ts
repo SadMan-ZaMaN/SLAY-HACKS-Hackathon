@@ -66,7 +66,7 @@ export interface paths {
         put?: never;
         /**
          * Make Plan
-         * @description Today's best seating plan for the workers who came in.
+         * @description Today's best seating plan for the workers who came in, at the speeds learned so far.
          */
         post: operations["make_plan_api_plan_post"];
         delete?: never;
@@ -372,6 +372,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * Unusual
+             * @description Marked unusual by the supervisor (power cut, breakdown...).
+             */
+            unusual: boolean;
+            /**
              * Target
              * @description Shirts an hour the plan in force promised.
              */
@@ -412,6 +417,11 @@ export interface components {
              */
             source: "photo" | "typed";
             /**
+             * Unusual
+             * @description Marked by the supervisor (power cut, breakdown...): skill learning skips it.
+             */
+            unusual: boolean;
+            /**
              * Confirmed At
              * Format: date-time
              */
@@ -435,6 +445,37 @@ export interface components {
              * @description One per step, in sewing order.
              */
             cells: components["schemas"]["ReviewCell"][];
+        };
+        /**
+         * LearningSummary
+         * @description What plans learned from, for the whole line. Deliberately not per person.
+         */
+        LearningSummary: {
+            /**
+             * Hours Used
+             * @description Counted hours that showed somebody's speed.
+             */
+            hours_used: number;
+            /**
+             * Days
+             * @description Days those hours came from.
+             */
+            days: number;
+            /**
+             * Unusual Hours Skipped
+             * @description Hours marked unusual, left out on purpose.
+             */
+            unusual_hours_skipped: number;
+            /**
+             * Slower
+             * @description Worker-job speeds learned noticeably slower than the line file says.
+             */
+            slower: number;
+            /**
+             * Faster
+             * @description Worker-job speeds learned noticeably faster than the line file says.
+             */
+            faster: number;
         };
         /** Line */
         Line: {
@@ -617,6 +658,11 @@ export interface components {
              * @description Most workers the supervisor is willing to move.
              */
             max_moves?: number | null;
+            /**
+             * Day
+             * @description The day being planned. Speeds are learned from the days saved before it; leave out to use every saved day.
+             */
+            day?: string | null;
         };
         /** PlanResponse */
         PlanResponse: {
@@ -627,6 +673,8 @@ export interface components {
             /** @description The supervisor's rule of thumb, for comparison. */
             quick_fix: components["schemas"]["PlanOption"];
             optimized: components["schemas"]["BalanceResult"];
+            /** @description What the speeds behind these numbers were learned from. */
+            learning: components["schemas"]["LearningSummary"];
         };
         /** ReviewCell */
         ReviewCell: {
@@ -673,6 +721,12 @@ export interface components {
              * @description One entry per step that has a number for this hour.
              */
             counts: components["schemas"]["StepCount"][];
+            /**
+             * Unusual
+             * @description Something unusual happened (power cut, breakdown): the numbers are kept, but no speeds are learned from them.
+             * @default false
+             */
+            unusual: boolean;
         };
         /** SheetReading */
         SheetReading: {

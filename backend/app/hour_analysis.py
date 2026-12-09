@@ -11,7 +11,8 @@ For each saved hour:
 For the latest hour, one suggested change for the next hour:
 1. Take the speed the bottleneck really showed. It wasn't waiting for work (it's
    the slowest), so its count is what its people can actually do right now. Scale
-   their speed on that step to match.
+   their speed on that step to match. The line passed in already has the speeds
+   learned on earlier days (skill_learning.py); this hour adjusts them for today.
 2. Ask the optimizer for the best plan that changes **one person**, starting from
    the plan in force, with everyone else exactly where they are.
 3. Suggest it only if it adds at least MIN_GAIN shirts an hour.
@@ -23,14 +24,14 @@ from pydantic import BaseModel, Field
 
 from app.domain import Line, LinePlan, Style
 from app.hour_review import plan_in_force
-from app.line_math import Move, evaluate_plan
+from app.line_math import Move, evaluate_plan, operation_capacities
 from app.optimizer import BalanceSettings, NoFeasiblePlan, balance_line
 from app.sheet_layout import MAX_HOURS, hour_labels
+from app.skill_learning import SPEED_LIMITS
 from app.storage import DayRecord, HourRecord
 
 NEAR_SLOWEST = 0.05  # steps within 5% (or 1 piece) of the slowest count as just as slow
 MIN_GAIN = 2.0  # a suggestion must add at least this many shirts an hour
-SPEED_LIMITS = (0.3, 1.5)  # one hour can't say a step is slower than 30% or faster than 150% of the plan
 ON_TARGET = 0.98  # finishing 98% of the target counts as on target
 
 
@@ -45,6 +46,7 @@ class StepResult(BaseModel):
 class HourAnalysis(BaseModel):
     hour: int
     label: str
+    unusual: bool = Field(description="Marked unusual by the supervisor (power cut, breakdown...).")
     target: float = Field(description="Shirts an hour the plan in force promised.")
     finished: int | None = Field(description="Shirts finished: the count at the last step.")
     bottleneck_operation_id: int | None = Field(description="Today's real slowest step in this hour.")
@@ -94,6 +96,7 @@ def analyse_hour(style: Style, day: DayRecord, hour: HourRecord) -> HourAnalysis
     return HourAnalysis(
         hour=hour.hour,
         label=hour.label,
+        unusual=hour.unusual,
         target=round(plan.metrics.output_per_hour, 1),
         finished=made.get(style.operations[-1].id),
         bottleneck_operation_id=real_bottleneck(steps),
@@ -102,13 +105,16 @@ def analyse_hour(style: Style, day: DayRecord, hour: HourRecord) -> HourAnalysis
     )
 
 
-def line_as_seen(line: Line, plan: LinePlan, hour: HourAnalysis) -> Line:
+def line_as_seen(style: Style, line: Line, plan: LinePlan, hour: HourAnalysis) -> Line:
     """The line with its bottleneck workers' speed set to what the hour showed."""
     step = next(s for s in hour.steps if s.operation_id == hour.bottleneck_operation_id)
-    if step.made is None or step.capacity <= 0:
+    # Compared with the step's capacity at the speeds in `line`, not the morning's snapshot:
+    # the two differ if an earlier day's hours were saved or corrected since the plan was made.
+    capacity = next(c.capacity for c in operation_capacities(style, line, plan) if c.operation_id == step.operation_id)
+    if step.made is None or capacity <= 0:
         return line
     low, high = SPEED_LIMITS
-    factor = min(high, max(low, step.made / step.capacity))
+    factor = min(high, max(low, step.made / capacity))
     on_step = {w for w, jobs in plan.allocations.items() if step.operation_id in jobs}
     workers = [
         w.model_copy(update={"skills": {**w.skills, step.operation_id: w.skills[step.operation_id] * factor}}) if w.id in on_step else w
@@ -124,6 +130,8 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
         return None, "That was the last hour of the day."
     if any(p.from_hour == next_hour and p.reason == "change" for p in day.plans):
         return None, "You already changed the plan for the next hour. Its numbers will show how the change worked."
+    if latest.unusual:
+        return None, f"{latest.label} was marked unusual, so no change is suggested from it. The next normal hour will show where the line stands."
     if latest.bottleneck_operation_id is None:
         return None, "The hour has no numbers to go on."
     bottleneck = next(s for s in latest.steps if s.operation_id == latest.bottleneck_operation_id)
@@ -131,7 +139,7 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
         return None, "The line made its target. No change needed."
 
     base = plan_in_force(day, next_hour).plan
-    seen = line_as_seen(line, plan_in_force(day, latest.hour).plan, latest)
+    seen = line_as_seen(style, line, plan_in_force(day, latest.hour).plan, latest)
     absent = set(day.absent)
     expected_now = evaluate_plan(style, seen, base).output_per_hour
     try:

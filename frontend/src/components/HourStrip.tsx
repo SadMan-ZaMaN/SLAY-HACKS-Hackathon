@@ -3,6 +3,8 @@ import { Check } from "@phosphor-icons/react";
 interface Props {
   labels: string[];
   saved: ReadonlySet<number>;
+  /** Saved hours marked unusual: shown, but not learned from. */
+  unusual: ReadonlySet<number>;
   /** The first hour not saved yet, or -1 when all are. */
   next: number;
   /** Shirts finished in each saved hour, once the analysis has them. */
@@ -11,7 +13,7 @@ interface Props {
 }
 
 /** The day's hours, like the columns of the sheet: saved ones ticked, each one tappable. */
-export function HourStrip({ labels, saved, next, finished, onPick }: Props) {
+export function HourStrip({ labels, saved, unusual, next, finished, onPick }: Props) {
   return (
     <section aria-labelledby="hours-title">
       <h2 id="hours-title" className="heading">
@@ -26,7 +28,7 @@ export function HourStrip({ labels, saved, next, finished, onPick }: Props) {
               <button
                 type="button"
                 onClick={() => onPick(hour)}
-                aria-label={`${label}, ${isSaved ? "saved" : hour === next ? "next" : "not yet"}`}
+                aria-label={`${label}, ${isSaved ? (unusual.has(hour) ? "saved, unusual" : "saved") : hour === next ? "next" : "not yet"}`}
                 className={`flex h-full w-full cursor-pointer flex-col items-start bg-ground px-3 py-3 text-left hover:bg-wash ${
                   hour === next ? "shadow-[inset_0_-2px_0_var(--color-ink)]" : ""
                 }`}
@@ -44,6 +46,7 @@ export function HourStrip({ labels, saved, next, finished, onPick }: Props) {
                     " "
                   )}
                 </span>
+                {isSaved && unusual.has(hour) && <span className="mt-1 font-mono text-[11px] tracking-[0.04em] text-muted uppercase">Unusual</span>}
               </button>
             </li>
           );

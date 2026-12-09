@@ -130,6 +130,16 @@ def test_no_second_suggestion_once_the_next_hour_has_a_change(store):
     assert "already changed" in analysis.no_suggestion
 
 
+def test_no_change_suggested_from_an_unusual_hour(store):
+    """A power cut makes everyone slow: moving a person wouldn't fix that."""
+    style, line = started(store)
+    day = store.save_hour(line.id, DAY, 0, "typed", hour_of_work(slow={planned_bottleneck(): 0.4}), unusual=True)
+    analysis = analyse_day(style, line, day)
+    assert analysis.hours[0].unusual
+    assert analysis.suggestion is None
+    assert "marked unusual" in analysis.no_suggestion
+
+
 def test_nothing_counted_yet(store):
     style, line = started(store)
     analysis = analyse_day(style, line, store.get_day(line.id, DAY))

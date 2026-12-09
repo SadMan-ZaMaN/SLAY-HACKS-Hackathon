@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../api/client";
-import type { DayRecord, PlanResponse } from "../api/types";
+import type { DayRecord, LearningSummary, PlanResponse } from "../api/types";
 import { AttendanceList } from "../components/AttendanceList";
 import { LineProfile } from "../components/LineProfile";
 import { MovesPanel } from "../components/MovesPanel";
@@ -49,7 +49,7 @@ function MorningPlanReady({ data }: { data: LineData }) {
   const absentList = useMemo(() => [...absent].sort(), [absent]);
   // Same people absent and same move limit as the day was started with: show the saved plan itself.
   const showSaved = today !== null && maxMoves === today.max_moves && absentList.join() === [...today.absent].sort().join();
-  const { result, error, loading } = usePlan(absentList, maxMoves, true, showSaved ? data.day : null);
+  const { result, error, loading } = usePlan(absentList, maxMoves, true, data.day, showSaved);
   const heroRef = useRef<HTMLDivElement>(null);
   const heroOnScreen = useOnScreen(heroRef);
   const movesRef = useRef<HTMLDivElement>(null);
@@ -65,11 +65,11 @@ function MorningPlanReady({ data }: { data: LineData }) {
     if (unlimitedMoves !== null || maxMoves === null) return;
     const controller = new AbortController();
     api
-      .plan({ absent: absentList, max_moves: null }, controller.signal)
+      .plan({ absent: absentList, max_moves: null, day: data.day }, controller.signal)
       .then((r) => setUnlimitedMoves(r.optimized.moves.length))
       .catch(() => {}); // the slider just stays hidden
     return () => controller.abort();
-  }, [absentList, maxMoves, unlimitedMoves]);
+  }, [absentList, maxMoves, unlimitedMoves, data.day]);
 
   const { style, overview } = data;
   const workers = overview.line.workers;
@@ -283,6 +283,7 @@ function FactBox({ response, absentNames }: { response: PlanResponse; absentName
     ["Moves", String(response.optimized.moves.length)],
     ["Slowest step", slowest ? slowest.name : "None"],
     ["Line efficiency", percent(best.line_efficiency)],
+    ["Speeds", speedsText(response.learning)],
   ];
   return (
     <dl className="border-t border-ink text-sm">
@@ -294,6 +295,13 @@ function FactBox({ response, absentNames }: { response: PlanResponse; absentName
       ))}
     </dl>
   );
+}
+
+/** Where the speeds behind the plan come from, for the whole line (never per person). */
+function speedsText(learning: LearningSummary): string {
+  if (learning.hours_used === 0) return "From the line file. Saved hours will correct them.";
+  const days = learning.days > 1 ? ` over ${learning.days} days` : "";
+  return `Learned from ${plural(learning.hours_used, "counted hour")}${days}`;
 }
 
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
