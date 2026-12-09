@@ -43,6 +43,13 @@ class BalanceSettings(PlanRules):
     max_moves: int | None = Field(default=None, ge=0, description="Limit on how many workers may change jobs.")
     output_tolerance: float = Field(default=0.01, ge=0, lt=1, description="Output we give up to save moves (0.01 = 1%).")
     time_limit_seconds: float = Field(default=2.0, gt=0, description="Time limit for each of the three rounds.")
+    keep_unmoved_shares: bool = Field(
+        default=False,
+        description=(
+            "Workers who don't move keep exactly the shares they had in the base plan. For changes during the day, "
+            "when only the person who moves should be told anything new. A change of share then counts as a move too."
+        ),
+    )
 
 
 class BalanceResult(BaseModel):
@@ -149,6 +156,11 @@ def balance_line(
             model.add_implication(~u, moved[w.id])
         if dropped_untrained:
             model.add(moved[w.id] == 1)
+    if settings.keep_unmoved_shares:
+        # Unless a worker counts as moved, every share stays exactly as in the base plan.
+        for (wid, op_id), s in steps.items():
+            kept = round(base.allocations.get(wid, {}).get(op_id, 0) * STEPS_PER_HOUR)
+            model.add(s == kept).only_enforce_if(~moved[wid])
     total_moves = sum(moved.values())
     if settings.max_moves is not None:
         model.add(total_moves <= settings.max_moves)

@@ -25,3 +25,7 @@ export type SaveHourRequest = Schemas["SaveHourRequest"];
 export type PhotoReview = Schemas["PhotoReview"];
 export type HourReview = Schemas["HourReview"];
 export type ReviewCell = Schemas["ReviewCell"];
+export type DayAnalysis = Schemas["DayAnalysis"];
+export type HourAnalysis = Schemas["HourAnalysis"];
+export type Suggestion = Schemas["Suggestion"];
+export type ChangePlanRequest = Schemas["ChangePlanRequest"];

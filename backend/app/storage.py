@@ -135,6 +135,26 @@ class Store:
             )
             return _require_day(db, line_id, day)
 
+    def change_plan(self, line_id: str, day: date, from_hour: int, plan: LinePlan, metrics: PlanMetrics) -> DayRecord:
+        """Puts a new plan in force from an hour that hasn't been counted yet, replacing any plan from that hour on."""
+        if not 1 <= from_hour < MAX_HOURS:
+            raise ValueError(f"a change starts at hour 1 to {MAX_HOURS - 1}, not {from_hour}; hour 0 is the morning plan")
+        with self._transaction() as db:
+            row = db.execute("SELECT id FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).fetchone()
+            if row is None:
+                raise DayNotStarted("This day hasn't been started. Save the morning plan first.")
+            day_id = row["id"]
+            last_counted = db.execute("SELECT MAX(hour) FROM hours WHERE day_id = ?", (day_id,)).fetchone()[0]
+            if last_counted is not None and from_hour <= last_counted:
+                raise DayLocked("That hour is already counted. A change can start from the next hour not yet counted.")
+            # Plans from this hour on were made before what we know now: the new one replaces them.
+            db.execute("DELETE FROM plans WHERE day_id = ? AND from_hour >= ?", (day_id, from_hour))
+            db.execute(
+                "INSERT INTO plans (day_id, from_hour, reason, plan, metrics, created_at) VALUES (?, ?, 'change', ?, ?, ?)",
+                (day_id, from_hour, plan.model_dump_json(), metrics.model_dump_json(), _now()),
+            )
+            return _require_day(db, line_id, day)
+
     def save_hour(self, line_id: str, day: date, hour: int, source: Source, counts: list[StepCount]) -> DayRecord:
         """Saves one hour's confirmed numbers, replacing any saved before for that hour."""
         if not 0 <= hour < MAX_HOURS:

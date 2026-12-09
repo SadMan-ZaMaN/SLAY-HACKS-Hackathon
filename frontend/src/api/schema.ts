@@ -186,6 +186,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/days/{day}/plans/{from_hour}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Plan
+         * @description Work to a new plan from an hour not yet counted, e.g. after accepting the analysis's suggestion.
+         */
+        put: operations["change_plan_api_days__day__plans__from_hour__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/days/{day}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Analysis
+         * @description Made vs planned for every saved hour, today's real bottleneck, and one suggested change for the next hour.
+         */
+        get: operations["get_analysis_api_days__day__analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/days/{day}/hours/{hour}": {
         parameters: {
             query?: never;
@@ -252,6 +292,35 @@ export interface components {
             /** Digits */
             digits: components["schemas"]["DigitReading"][];
         };
+        /** ChangePlanRequest */
+        ChangePlanRequest: {
+            /** @description The whole plan to work to from the given hour, usually the analysis's suggestion. */
+            plan: components["schemas"]["LinePlan"];
+        };
+        /** DayAnalysis */
+        DayAnalysis: {
+            /**
+             * Hours
+             * @description Every saved hour, in order.
+             */
+            hours: components["schemas"]["HourAnalysis"][];
+            /**
+             * Finished Today
+             * @description Shirts finished in the saved hours.
+             */
+            finished_today: number;
+            /**
+             * Target So Far
+             * @description What the plans promised for the saved hours.
+             */
+            target_so_far: number;
+            suggestion: components["schemas"]["Suggestion"] | null;
+            /**
+             * No Suggestion
+             * @description Why there is no suggestion, in plain words.
+             */
+            no_suggestion: string | null;
+        };
         /** DayRecord */
         DayRecord: {
             /**
@@ -295,6 +364,35 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HourAnalysis */
+        HourAnalysis: {
+            /** Hour */
+            hour: number;
+            /** Label */
+            label: string;
+            /**
+             * Target
+             * @description Shirts an hour the plan in force promised.
+             */
+            target: number;
+            /**
+             * Finished
+             * @description Shirts finished: the count at the last step.
+             */
+            finished: number | null;
+            /**
+             * Bottleneck Operation Id
+             * @description Today's real slowest step in this hour.
+             */
+            bottleneck_operation_id: number | null;
+            /**
+             * Planned Bottleneck Operation Id
+             * @description The step the plan expected to be slowest.
+             */
+            planned_bottleneck_operation_id: number;
+            /** Steps */
+            steps: components["schemas"]["StepResult"][];
         };
         /** HourRecord */
         HourRecord: {
@@ -644,6 +742,25 @@ export interface components {
              */
             read_as?: number | null;
         };
+        /** StepResult */
+        StepResult: {
+            /** Operation Id */
+            operation_id: number;
+            /** Name */
+            name: string;
+            /**
+             * Made
+             * @description Pieces the step made in the hour, as confirmed. null if it has no number.
+             */
+            made: number | null;
+            /**
+             * Capacity
+             * @description What the plan said the step can make in an hour.
+             */
+            capacity: number;
+            /** Worker Ids */
+            worker_ids: string[];
+        };
         /**
          * Style
          * @description A garment style and its operation bulletin.
@@ -662,6 +779,28 @@ export interface components {
              * @description Total work in one garment, in standard minutes.
              */
             readonly total_smv: number;
+        };
+        /** Suggestion */
+        Suggestion: {
+            /**
+             * From Hour
+             * @description The first hour the change would apply to.
+             */
+            from_hour: number;
+            /** @description The one person whose job changes: before and after. */
+            move: components["schemas"]["Move"];
+            /** @description The whole plan with the change, ready to save. */
+            plan: components["schemas"]["LinePlan"];
+            /**
+             * Expected Now
+             * @description Shirts an hour at the speeds seen this hour, without the change.
+             */
+            expected_now: number;
+            /**
+             * Expected After
+             * @description Shirts an hour at the speeds seen this hour, with the change.
+             */
+            expected_after: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1004,6 +1143,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description The day hasn't been started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_plan_api_days__day__plans__from_hour__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+                /** @description The first hour the new plan applies to. Hour 0 is the morning plan. */
+                from_hour: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_analysis_api_days__day__analysis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayAnalysis"];
                 };
             };
             /** @description The day hasn't been started. */

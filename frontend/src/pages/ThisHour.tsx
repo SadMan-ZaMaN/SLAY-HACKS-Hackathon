@@ -1,7 +1,8 @@
 import { Check } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
-import type { DayRecord, HourRecord, HourReview } from "../api/types";
+import type { DayAnalysis, DayRecord, HourRecord, HourReview, Suggestion } from "../api/types";
+import { AnalysisPanel } from "../components/AnalysisPanel";
 import { HourReviewForm, type HourDraft } from "../components/HourReviewForm";
 import { HourStrip } from "../components/HourStrip";
 import { Link } from "../components/Link";
@@ -40,10 +41,27 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const [mode, setMode] = useState<Mode>({ kind: "overview" });
   const [message, setMessage] = useState<Message | null>(null);
   const savedInThisRound = useRef<string[]>([]);
+  const [analysis, setAnalysis] = useState<DayAnalysis | null>(null);
+
+  // A fresh analysis whenever the day changes: an hour saved, or the plan changed.
+  useEffect(() => {
+    if (today.hours.length === 0) {
+      setAnalysis(null);
+      return;
+    }
+    const controller = new AbortController();
+    api
+      .analysis(day, controller.signal)
+      .then(setAnalysis)
+      .catch(() => {}); // the hours are saved either way; the analysis just doesn't show
+    return () => controller.abort();
+  }, [day, today]);
 
   const saved = new Set(today.hours.map((h) => h.hour));
   const next = labels.findIndex((_, hour) => !saved.has(hour));
   const workerName = (id: string) => overview.line.workers.find((w) => w.id === id)?.name ?? id;
+  const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? `Step ${id}`;
+  const finished = new Map((analysis?.hours ?? []).map((h) => [h.hour, h.finished] as const));
   const labelOf = (hour: number) => labels[hour] ?? `Hour ${hour + 1}`;
   const planFor = (hour: number) => (today.plans.filter((p) => p.from_hour <= hour).at(-1) ?? today.plans[0])?.plan ?? { allocations: {} };
 
@@ -71,6 +89,16 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       setMessage({ kind: "problem", title: "Couldn't read the sheet", text: error instanceof ApiError ? error.message : "Try again." });
       setMode({ kind: "overview" });
     }
+  }
+
+  async function acceptChange(suggestion: Suggestion) {
+    setToday(await api.changePlan(day, suggestion.from_hour, { plan: suggestion.plan }));
+    const move = suggestion.move;
+    const jobs = Object.entries(move.after)
+      .map(([id, share]) => `${opName(Number(id))} ${Math.round(share * 100)}%`)
+      .join(", ");
+    setMessage({ kind: "saved", text: `From ${labelOf(suggestion.from_hour)}, ${move.worker_name} works on ${jobs}. Tell ${move.worker_name} now.` });
+    window.scrollTo(0, 0);
   }
 
   function typeHour(hour: number) {
@@ -152,8 +180,14 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
         </div>
       </section>
 
+      {analysis && analysis.hours.length > 0 && (
+        <div className="mt-16 lg:mt-24">
+          <AnalysisPanel analysis={analysis} labels={labels} opName={opName} workerName={workerName} onAccept={acceptChange} />
+        </div>
+      )}
+
       <div className="mt-16 lg:mt-24">
-        <HourStrip labels={labels} saved={saved} next={next} onPick={typeHour} />
+        <HourStrip labels={labels} saved={saved} next={next} finished={finished} onPick={typeHour} />
       </div>
     </div>
   );

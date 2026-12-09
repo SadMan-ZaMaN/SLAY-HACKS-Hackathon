@@ -1,4 +1,6 @@
 import type {
+  ChangePlanRequest,
+  DayAnalysis,
   DayRecord,
   LineOverview,
   PhotoReview,
@@ -68,4 +70,8 @@ export const api = {
     request<PhotoReview>(`/api/days/${day}/photo`, { method: "POST", body: photo, headers: { "Content-Type": photo.type || "image/jpeg" } }),
   saveHour: (day: string, hour: number, body: SaveHourRequest) =>
     request<DayRecord>(`/api/days/${day}/hours/${hour}`, { method: "PUT", body: JSON.stringify(body) }),
+  analysis: (day: string, signal?: AbortSignal) => request<DayAnalysis>(`/api/days/${day}/analysis`, { signal }),
+  /** Works to a new plan from an hour not yet counted. */
+  changePlan: (day: string, fromHour: number, body: ChangePlanRequest) =>
+    request<DayRecord>(`/api/days/${day}/plans/${fromHour}`, { method: "PUT", body: JSON.stringify(body) }),
 };

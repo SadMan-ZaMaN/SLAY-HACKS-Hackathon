@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.data_loader import load_line, load_style
 from app.digit_model import load_digit_model
+from app.hour_analysis import DayAnalysis, analyse_day
 from app.hour_review import PhotoReview, review_photo
 from app.domain import Line, LinePlan, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
@@ -26,7 +27,7 @@ from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 from app.storage import DayLocked, DayNotStarted, DayRecord, Source, StepCount, Store, default_store
 
-app = FastAPI(title="LineSathi API", version="0.5.0")
+app = FastAPI(title="LineSathi API", version="0.6.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -59,6 +60,10 @@ class StartDayRequest(BaseModel):
     plan: LinePlan = Field(description="The plan the supervisor chose for the morning.")
 
 
+class ChangePlanRequest(BaseModel):
+    plan: LinePlan = Field(description="The whole plan to work to from the given hour, usually the analysis's suggestion.")
+
+
 class SaveHourRequest(BaseModel):
     source: Source = Field(description="photo if the numbers were read off the sheet, typed if entered by hand.")
     counts: list[StepCount] = Field(min_length=1, description="One entry per step that has a number for this hour.")
@@ -71,6 +76,7 @@ def get_store() -> Store:
 
 StoreDep = Annotated[Store, Depends(get_store)]
 HourIndex = Annotated[int, Path(ge=0, lt=MAX_HOURS, description="0 = the first working hour (8–9).")]
+ChangeHour = Annotated[int, Path(ge=1, lt=MAX_HOURS, description="The first hour the new plan applies to. Hour 0 is the morning plan.")]
 
 
 class PlanResponse(BaseModel):
@@ -233,32 +239,60 @@ def get_day_plan(day: date, store: StoreDep) -> PlanResponse:
     return compare_plans(style, line, absent, saved)
 
 
+def checked_metrics(style: Style, line: Line, plan: LinePlan, absent: set[str]) -> PlanMetrics:
+    """What the plan promises, after refusing a plan that can't be worked to (422)."""
+    unknown = absent - {w.id for w in line.workers}
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown worker ids: {', '.join(sorted(unknown))}")
+    working_while_absent = sorted(absent & set(plan.allocations))
+    if working_while_absent:
+        names = ", ".join(line.worker(w).name for w in working_while_absent)
+        raise HTTPException(status_code=422, detail=f"Marked absent but given jobs in the plan: {names}")
+    problems = validate_plan(style, line, plan)
+    if problems:
+        raise HTTPException(status_code=422, detail=f"The plan breaks the line's rules: {'; '.join(problems[:3])}")
+
+    metrics = evaluate_plan(style, line, plan)
+    if metrics.output_per_hour <= 0:
+        stopped = style.operation(metrics.bottleneck_operation_id).name
+        raise HTTPException(status_code=422, detail=f"This plan stops the line: nobody is on {stopped}.")
+    return metrics
+
+
 @app.put("/api/days/{day}")
 def start_day(day: date, request: StartDayRequest, store: StoreDep) -> DayRecord:
     """Start the day with the chosen plan. Allowed again, to change the plan, until the first hour is saved."""
     style, line = load_style(), load_line()
     absent = set(request.absent)
-
-    unknown = absent - {w.id for w in line.workers}
-    if unknown:
-        raise HTTPException(status_code=422, detail=f"Unknown worker ids: {', '.join(sorted(unknown))}")
-    working_while_absent = sorted(absent & set(request.plan.allocations))
-    if working_while_absent:
-        names = ", ".join(line.worker(w).name for w in working_while_absent)
-        raise HTTPException(status_code=422, detail=f"Marked absent but given jobs in the plan: {names}")
-    problems = validate_plan(style, line, request.plan)
-    if problems:
-        raise HTTPException(status_code=422, detail=f"The plan breaks the line's rules: {'; '.join(problems[:3])}")
-
-    metrics = evaluate_plan(style, line, request.plan)
-    if metrics.output_per_hour <= 0:
-        stopped = style.operation(metrics.bottleneck_operation_id).name
-        raise HTTPException(status_code=422, detail=f"This plan stops the line: nobody is on {stopped}.")
-
+    metrics = checked_metrics(style, line, request.plan, absent)
     try:
         return store.start_day(line.id, day, sorted(absent), request.max_moves, request.plan, metrics)
     except DayLocked as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.put("/api/days/{day}/plans/{from_hour}")
+def change_plan(day: date, from_hour: ChangeHour, request: ChangePlanRequest, store: StoreDep) -> DayRecord:
+    """Work to a new plan from an hour not yet counted, e.g. after accepting the analysis's suggestion."""
+    style, line = load_style(), load_line()
+    record = store.get_day(line.id, day)
+    if record is None:
+        raise HTTPException(status_code=409, detail="This day hasn't been started. Save the morning plan first.")
+    metrics = checked_metrics(style, line, request.plan, set(record.absent))
+    try:
+        return store.change_plan(line.id, day, from_hour, request.plan, metrics)
+    except DayLocked as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.get("/api/days/{day}/analysis", responses={404: {"description": "The day hasn't been started."}})
+def get_analysis(day: date, store: StoreDep) -> DayAnalysis:
+    """Made vs planned for every saved hour, today's real bottleneck, and one suggested change for the next hour."""
+    style, line = load_style(), load_line()
+    record = store.get_day(line.id, day)
+    if record is None:
+        raise HTTPException(status_code=404, detail="This day hasn't been started yet.")
+    return analyse_day(style, line, record)
 
 
 @app.put("/api/days/{day}/hours/{hour}")

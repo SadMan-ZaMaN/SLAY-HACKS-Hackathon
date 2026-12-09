@@ -1,0 +1,177 @@
+"""What happened on the line in each counted hour, and the one change that would help most.
+
+For each saved hour:
+- made vs planned for every step: the count the supervisor confirmed, next to what
+  the plan said the step can make (its capacity);
+- shirts finished: the count at the last step;
+- today's real bottleneck: the step that made the fewest. Steps after a slow step
+  wait for work, so their counts are low too; among the steps about as slow as the
+  slowest, the earliest is the cause.
+
+For the latest hour, one suggested change for the next hour:
+1. Take the speed the bottleneck really showed. It wasn't waiting for work (it's
+   the slowest), so its count is what its people can actually do right now. Scale
+   their speed on that step to match.
+2. Ask the optimizer for the best plan that changes **one person**, starting from
+   the plan in force, with everyone else exactly where they are.
+3. Suggest it only if it adds at least MIN_GAIN shirts an hour.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from app.domain import Line, LinePlan, Style
+from app.hour_review import plan_in_force
+from app.line_math import Move, evaluate_plan
+from app.optimizer import BalanceSettings, NoFeasiblePlan, balance_line
+from app.sheet_layout import MAX_HOURS, hour_labels
+from app.storage import DayRecord, HourRecord
+
+NEAR_SLOWEST = 0.05  # steps within 5% (or 1 piece) of the slowest count as just as slow
+MIN_GAIN = 2.0  # a suggestion must add at least this many shirts an hour
+SPEED_LIMITS = (0.3, 1.5)  # one hour can't say a step is slower than 30% or faster than 150% of the plan
+ON_TARGET = 0.98  # finishing 98% of the target counts as on target
+
+
+class StepResult(BaseModel):
+    operation_id: int
+    name: str
+    made: int | None = Field(description="Pieces the step made in the hour, as confirmed. null if it has no number.")
+    capacity: float = Field(description="What the plan said the step can make in an hour.")
+    worker_ids: list[str]
+
+
+class HourAnalysis(BaseModel):
+    hour: int
+    label: str
+    target: float = Field(description="Shirts an hour the plan in force promised.")
+    finished: int | None = Field(description="Shirts finished: the count at the last step.")
+    bottleneck_operation_id: int | None = Field(description="Today's real slowest step in this hour.")
+    planned_bottleneck_operation_id: int = Field(description="The step the plan expected to be slowest.")
+    steps: list[StepResult]
+
+
+class Suggestion(BaseModel):
+    from_hour: int = Field(description="The first hour the change would apply to.")
+    move: Move = Field(description="The one person whose job changes: before and after.")
+    plan: LinePlan = Field(description="The whole plan with the change, ready to save.")
+    expected_now: float = Field(description="Shirts an hour at the speeds seen this hour, without the change.")
+    expected_after: float = Field(description="Shirts an hour at the speeds seen this hour, with the change.")
+
+
+class DayAnalysis(BaseModel):
+    hours: list[HourAnalysis] = Field(description="Every saved hour, in order.")
+    finished_today: int = Field(description="Shirts finished in the saved hours.")
+    target_so_far: float = Field(description="What the plans promised for the saved hours.")
+    suggestion: Suggestion | None
+    no_suggestion: str | None = Field(description="Why there is no suggestion, in plain words.")
+
+
+def real_bottleneck(steps: list[StepResult]) -> int | None:
+    """The earliest step that made about as little as the slowest one."""
+    counted = [s for s in steps if s.made is not None]
+    if not counted:
+        return None
+    slowest = min(s.made for s in counted if s.made is not None)
+    limit = max(slowest * (1 + NEAR_SLOWEST), slowest + 1)
+    return next(s.operation_id for s in counted if s.made is not None and s.made <= limit)
+
+
+def analyse_hour(style: Style, day: DayRecord, hour: HourRecord) -> HourAnalysis:
+    plan = plan_in_force(day, hour.hour)
+    made = {c.operation_id: c.pieces for c in hour.counts}
+    steps = [
+        StepResult(
+            operation_id=c.operation_id,
+            name=c.name,
+            made=made.get(c.operation_id),
+            capacity=round(c.capacity, 1),
+            worker_ids=c.worker_ids,
+        )
+        for c in plan.metrics.capacities
+    ]
+    return HourAnalysis(
+        hour=hour.hour,
+        label=hour.label,
+        target=round(plan.metrics.output_per_hour, 1),
+        finished=made.get(style.operations[-1].id),
+        bottleneck_operation_id=real_bottleneck(steps),
+        planned_bottleneck_operation_id=plan.metrics.bottleneck_operation_id,
+        steps=steps,
+    )
+
+
+def line_as_seen(line: Line, plan: LinePlan, hour: HourAnalysis) -> Line:
+    """The line with its bottleneck workers' speed set to what the hour showed."""
+    step = next(s for s in hour.steps if s.operation_id == hour.bottleneck_operation_id)
+    if step.made is None or step.capacity <= 0:
+        return line
+    low, high = SPEED_LIMITS
+    factor = min(high, max(low, step.made / step.capacity))
+    on_step = {w for w, jobs in plan.allocations.items() if step.operation_id in jobs}
+    workers = [
+        w.model_copy(update={"skills": {**w.skills, step.operation_id: w.skills[step.operation_id] * factor}}) if w.id in on_step else w
+        for w in line.workers
+    ]
+    return line.model_copy(update={"workers": workers})
+
+
+def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> tuple[Suggestion | None, str | None]:
+    """One change for the next hour, or the reason there is none."""
+    next_hour = latest.hour + 1
+    if next_hour >= MAX_HOURS:
+        return None, "That was the last hour of the day."
+    if any(p.from_hour == next_hour and p.reason == "change" for p in day.plans):
+        return None, "You already changed the plan for the next hour. Its numbers will show how the change worked."
+    if latest.bottleneck_operation_id is None:
+        return None, "The hour has no numbers to go on."
+    bottleneck = next(s for s in latest.steps if s.operation_id == latest.bottleneck_operation_id)
+    if bottleneck.made is not None and bottleneck.made >= latest.target * ON_TARGET:
+        return None, "The line made its target. No change needed."
+
+    base = plan_in_force(day, next_hour).plan
+    seen = line_as_seen(line, plan_in_force(day, latest.hour).plan, latest)
+    absent = set(day.absent)
+    expected_now = evaluate_plan(style, seen, base).output_per_hour
+    try:
+        result = balance_line(
+            style, seen, absent, base_plan=base,
+            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0),
+        )
+    except NoFeasiblePlan:
+        return None, "No single change can be made with the people present."
+
+    changed = [
+        Move(worker_id=w.id, worker_name=w.name, before=base.allocations.get(w.id, {}), after=result.plan.allocations.get(w.id, {}))
+        for w in line.workers
+        if w.id not in absent and base.allocations.get(w.id, {}) != result.plan.allocations.get(w.id, {})
+    ]
+    gain = result.metrics.output_per_hour - expected_now
+    if not changed or gain < MIN_GAIN:
+        return None, "No single change would help much. The line is as balanced as one move can make it."
+    return (
+        Suggestion(
+            from_hour=next_hour,
+            move=changed[0],
+            plan=result.plan,
+            expected_now=round(expected_now, 1),
+            expected_after=round(result.metrics.output_per_hour, 1),
+        ),
+        None,
+    )
+
+
+def analyse_day(style: Style, line: Line, day: DayRecord) -> DayAnalysis:
+    hours = [analyse_hour(style, day, h) for h in day.hours]
+    if hours:
+        suggestion, no_suggestion = suggest(style, line, day, hours[-1])
+    else:
+        suggestion, no_suggestion = None, f"Nothing counted yet. Save {hour_labels(MAX_HOURS)[0]} first."
+    return DayAnalysis(
+        hours=hours,
+        finished_today=sum(h.finished or 0 for h in hours),
+        target_so_far=round(sum(h.target for h in hours), 1),
+        suggestion=suggestion,
+        no_suggestion=no_suggestion,
+    )

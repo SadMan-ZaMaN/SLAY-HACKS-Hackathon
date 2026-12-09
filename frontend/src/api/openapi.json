@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "paths": {
     "/api/health": {
@@ -407,6 +407,114 @@
         }
       }
     },
+    "/api/days/{day}/plans/{from_hour}": {
+      "put": {
+        "summary": "Change Plan",
+        "description": "Work to a new plan from an hour not yet counted, e.g. after accepting the analysis's suggestion.",
+        "operationId": "change_plan_api_days__day__plans__from_hour__put",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "from_hour",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "exclusiveMaximum": 8,
+              "description": "The first hour the new plan applies to. Hour 0 is the morning plan.",
+              "title": "From Hour"
+            },
+            "description": "The first hour the new plan applies to. Hour 0 is the morning plan."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days/{day}/analysis": {
+      "get": {
+        "summary": "Get Analysis",
+        "description": "Made vs planned for every saved hour, today's real bottleneck, and one suggested change for the next hour.",
+        "operationId": "get_analysis_api_days__day__analysis_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayAnalysis"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The day hasn't been started."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/days/{day}/hours/{hour}": {
       "put": {
         "summary": "Save Hour",
@@ -573,6 +681,72 @@
         ],
         "title": "CellReading"
       },
+      "ChangePlanRequest": {
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/LinePlan",
+            "description": "The whole plan to work to from the given hour, usually the analysis's suggestion."
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan"
+        ],
+        "title": "ChangePlanRequest"
+      },
+      "DayAnalysis": {
+        "properties": {
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourAnalysis"
+            },
+            "type": "array",
+            "title": "Hours",
+            "description": "Every saved hour, in order."
+          },
+          "finished_today": {
+            "type": "integer",
+            "title": "Finished Today",
+            "description": "Shirts finished in the saved hours."
+          },
+          "target_so_far": {
+            "type": "number",
+            "title": "Target So Far",
+            "description": "What the plans promised for the saved hours."
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Suggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Suggestion",
+            "description": "Why there is no suggestion, in plain words."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours",
+          "finished_today",
+          "target_so_far",
+          "suggestion",
+          "no_suggestion"
+        ],
+        "title": "DayAnalysis"
+      },
       "DayRecord": {
         "properties": {
           "day": {
@@ -674,6 +848,70 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HourAnalysis": {
+        "properties": {
+          "hour": {
+            "type": "integer",
+            "title": "Hour"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "target": {
+            "type": "number",
+            "title": "Target",
+            "description": "Shirts an hour the plan in force promised."
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished",
+            "description": "Shirts finished: the count at the last step."
+          },
+          "bottleneck_operation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bottleneck Operation Id",
+            "description": "Today's real slowest step in this hour."
+          },
+          "planned_bottleneck_operation_id": {
+            "type": "integer",
+            "title": "Planned Bottleneck Operation Id",
+            "description": "The step the plan expected to be slowest."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepResult"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hour",
+          "label",
+          "target",
+          "finished",
+          "bottleneck_operation_id",
+          "planned_bottleneck_operation_id",
+          "steps"
+        ],
+        "title": "HourAnalysis"
       },
       "HourRecord": {
         "properties": {
@@ -1390,6 +1628,51 @@
         ],
         "title": "StepCount"
       },
+      "StepResult": {
+        "properties": {
+          "operation_id": {
+            "type": "integer",
+            "title": "Operation Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "made": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Made",
+            "description": "Pieces the step made in the hour, as confirmed. null if it has no number."
+          },
+          "capacity": {
+            "type": "number",
+            "title": "Capacity",
+            "description": "What the plan said the step can make in an hour."
+          },
+          "worker_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Worker Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "name",
+          "made",
+          "capacity",
+          "worker_ids"
+        ],
+        "title": "StepResult"
+      },
       "Style": {
         "properties": {
           "id": {
@@ -1428,6 +1711,42 @@
         ],
         "title": "Style",
         "description": "A garment style and its operation bulletin."
+      },
+      "Suggestion": {
+        "properties": {
+          "from_hour": {
+            "type": "integer",
+            "title": "From Hour",
+            "description": "The first hour the change would apply to."
+          },
+          "move": {
+            "$ref": "#/components/schemas/Move",
+            "description": "The one person whose job changes: before and after."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/LinePlan",
+            "description": "The whole plan with the change, ready to save."
+          },
+          "expected_now": {
+            "type": "number",
+            "title": "Expected Now",
+            "description": "Shirts an hour at the speeds seen this hour, without the change."
+          },
+          "expected_after": {
+            "type": "number",
+            "title": "Expected After",
+            "description": "Shirts an hour at the speeds seen this hour, with the change."
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_hour",
+          "move",
+          "plan",
+          "expected_now",
+          "expected_after"
+        ],
+        "title": "Suggestion"
       },
       "ValidationError": {
         "properties": {
