@@ -115,6 +115,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/days/{day}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Day Photo
+         * @description Read today's sheet and prepare its new hours for the supervisor to check. Saves nothing.
+         */
+        post: operations["review_day_photo_api_days__day__photo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/days/{day}": {
         parameters: {
             query?: never;
@@ -301,6 +321,23 @@ export interface components {
             /** Counts */
             counts: components["schemas"]["StepCount"][];
         };
+        /** HourReview */
+        HourReview: {
+            /** Hour */
+            hour: number;
+            /** Label */
+            label: string;
+            /**
+             * Needs Check
+             * @description How many steps a person should look at.
+             */
+            needs_check: number;
+            /**
+             * Cells
+             * @description One per step, in sewing order.
+             */
+            cells: components["schemas"]["ReviewCell"][];
+        };
         /** Line */
         Line: {
             /** Id */
@@ -330,6 +367,11 @@ export interface components {
         LineOverview: {
             line: components["schemas"]["Line"];
             standard_plan_metrics: components["schemas"]["PlanMetrics"];
+            /**
+             * Hour Labels
+             * @description The working hours as printed on the sheet, e.g. "8–9". Index 0 is the first hour.
+             */
+            hour_labels: string[];
         };
         /**
          * LinePlan
@@ -407,6 +449,23 @@ export interface components {
             /** Worker Ids */
             worker_ids: string[];
         };
+        /** PhotoReview */
+        PhotoReview: {
+            /**
+             * Hours
+             * @description Hours with numbers on the sheet that aren't saved yet, in order.
+             */
+            hours: components["schemas"]["HourReview"][];
+            /**
+             * Already Saved
+             * @description Hours with numbers on the sheet that were saved before. They stay as saved.
+             */
+            already_saved: number[];
+            /** Markers Found */
+            markers_found: number[];
+            /** Seconds */
+            seconds: number;
+        };
         /** PlanMetrics */
         PlanMetrics: {
             /** Output Per Hour */
@@ -470,6 +529,33 @@ export interface components {
             /** @description The supervisor's rule of thumb, for comparison. */
             quick_fix: components["schemas"]["PlanOption"];
             optimized: components["schemas"]["BalanceResult"];
+        };
+        /** ReviewCell */
+        ReviewCell: {
+            /** Operation Id */
+            operation_id: number;
+            /**
+             * Value
+             * @description What the reader read, or null if the boxes are empty.
+             */
+            value: number | null;
+            /** Needs Check */
+            needs_check: boolean;
+            /**
+             * Reasons
+             * @description unsure, faint, gap: from the reader. too_high: far above what the step can make in an hour. missing: no number, in an hour where other steps have one.
+             */
+            reasons: ("unsure" | "faint" | "gap" | "too_high" | "missing")[];
+            /**
+             * Capacity
+             * @description Pieces per hour the step can make under the plan in force that hour.
+             */
+            capacity: number;
+            /**
+             * Picture
+             * @description The step's boxes for this hour as photographed, as a JPEG data URL.
+             */
+            picture: string;
         };
         /**
          * Role
@@ -764,6 +850,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SheetReading"];
+                };
+            };
+        };
+    };
+    review_day_photo_api_days__day__photo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        /** @description The photo itself as the request body (not a form), e.g. a JPEG straight from the phone camera. */
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

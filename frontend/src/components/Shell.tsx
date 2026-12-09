@@ -1,24 +1,40 @@
 import type { ReactNode } from "react";
 import { todayLabel } from "../lib/format";
+import { Link } from "./Link";
 
 /** Shared width and side padding, so the top bar, page and footer line up. */
 const COLUMN = "mx-auto w-full max-w-[1160px] px-5 sm:px-8 lg:px-12";
 
-export function Shell({ children }: { children: ReactNode }) {
+const PAGES = [
+  { path: "/", label: "Morning plan" },
+  { path: "/hour", label: "This hour" },
+];
+
+export function Shell({ path, children }: { path: string; children: ReactNode }) {
   return (
     <div className="min-h-dvh">
       <header className="border-b border-hairline bg-ground">
-        <div className={`${COLUMN} flex h-16 items-center gap-8`}>
-          <a href="/" className="flex items-baseline gap-2.5 leading-none">
+        <div className={`${COLUMN} flex h-16 items-center gap-5 sm:gap-8`}>
+          <Link href="/" className="flex items-baseline gap-2.5 leading-none">
             <span className="text-[21px] font-bold tracking-[-0.01em] font-stretch-[85%]">LineSathi</span>
-            <span lang="bn" className="text-base font-medium text-muted">
+            <span lang="bn" className="hidden text-base font-medium text-muted sm:inline">
               লাইনসাথী
             </span>
-          </a>
-          <nav aria-label="Main" className="text-sm">
-            <a href="/" aria-current="page" className="text-ink">
-              Morning plan
-            </a>
+          </Link>
+          <nav aria-label="Main" className="flex h-full gap-5 text-sm sm:gap-6">
+            {PAGES.map((page) => {
+              const current = page.path === path || (page.path === "/" && !PAGES.some((p) => p.path === path));
+              return (
+                <Link
+                  key={page.path}
+                  href={page.path}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex items-center border-b-2 pt-0.5 ${current ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
+                >
+                  {page.label}
+                </Link>
+              );
+            })}
           </nav>
           <p className="ml-auto text-sm text-muted">
             Line A<span className="hidden sm:inline"> · Basic polo · {todayLabel()}</span>

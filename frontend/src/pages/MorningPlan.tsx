@@ -7,6 +7,7 @@ import { MovesPanel } from "../components/MovesPanel";
 import { Notice } from "../components/Notice";
 import { OutputComparison, metricsFor, type PlanView } from "../components/OutputComparison";
 import { PrintSheetButton } from "../components/PrintSheetButton";
+import { RetryButton } from "../components/RetryButton";
 import { StartDayButton } from "../components/StartDayButton";
 import { useLineData, type LineData } from "../hooks/useLineData";
 import { usePlan } from "../hooks/usePlan";
@@ -338,14 +339,6 @@ function useMoreBelow(ref: RefObject<HTMLElement | null>) {
     };
   });
   return more;
-}
-
-function RetryButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="cursor-pointer bg-ink px-4 py-2 text-sm font-medium text-ground">
-      Try again
-    </button>
-  );
 }
 
 function ResultSkeleton() {

@@ -16,16 +16,17 @@ from pydantic import BaseModel, Field
 
 from app.data_loader import load_line, load_style
 from app.digit_model import load_digit_model
+from app.hour_review import PhotoReview, review_photo
 from app.domain import Line, LinePlan, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, balance_line
 from app.quick_fix import supervisor_quick_fix
-from app.sheet_layout import MAX_HOURS, layout_for
+from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 from app.storage import DayLocked, DayNotStarted, DayRecord, Source, StepCount, Store, default_store
 
-app = FastAPI(title="LineSathi API", version="0.4.0")
+app = FastAPI(title="LineSathi API", version="0.5.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -33,6 +34,7 @@ MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 class LineOverview(BaseModel):
     line: Line
     standard_plan_metrics: PlanMetrics
+    hour_labels: list[str] = Field(description='The working hours as printed on the sheet, e.g. "8–9". Index 0 is the first hour.')
 
 
 class PlanRequest(BaseModel):
@@ -94,6 +96,7 @@ def get_line() -> LineOverview:
     return LineOverview(
         line=line,
         standard_plan_metrics=evaluate_plan(style, line, line.standard_plan),
+        hour_labels=hour_labels(MAX_HOURS),
     )
 
 
@@ -154,29 +157,49 @@ def make_sheet(request: SheetRequest) -> Response:
     )
 
 
-@app.post(
-    "/api/sheet/photo",
-    openapi_extra={
+PHOTO_BODY = {
+    "openapi_extra": {
         "requestBody": {
             "required": True,
             "description": "The photo itself as the request body (not a form), e.g. a JPEG straight from the phone camera.",
             "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}, "image/png": {"schema": {"type": "string", "format": "binary"}}},
         }
-    },
-)
-async def read_sheet_photo_endpoint(request: Request) -> SheetReading:
-    """Read the numbers off a photo of a filled-in hourly sheet. Unsure ones are flagged."""
+    }
+}
+
+
+async def photo_from(request: Request) -> bytes:
     photo = await request.body()
     if not photo:
         raise HTTPException(status_code=422, detail="Send a photo of the sheet.")
     if len(photo) > MAX_PHOTO_BYTES:
         raise HTTPException(status_code=413, detail="That photo is too large. Send one under 20 MB.")
+    return photo
 
+
+@app.post("/api/sheet/photo", **PHOTO_BODY)
+async def read_sheet_photo_endpoint(request: Request) -> SheetReading:
+    """Read the numbers off a photo of a filled-in hourly sheet. Unsure ones are flagged."""
+    photo = await photo_from(request)
     layout = layout_for(load_style(), load_line())
     try:
         # Reading takes most of a second of number crunching: run it in a worker thread
         # so the server can answer other requests meanwhile.
         return await run_in_threadpool(read_sheet_photo, photo, layout, load_digit_model())
+    except SheetPhotoError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/days/{day}/photo", **PHOTO_BODY)
+async def review_day_photo(day: date, request: Request, store: StoreDep) -> PhotoReview:
+    """Read today's sheet and prepare its new hours for the supervisor to check. Saves nothing."""
+    photo = await photo_from(request)
+    style, line = load_style(), load_line()
+    record = store.get_day(line.id, day)
+    if record is None:
+        raise HTTPException(status_code=409, detail="This day hasn't been started. Save the morning plan first.")
+    try:
+        return await run_in_threadpool(review_photo, photo, layout_for(style, line), load_digit_model(), record)
     except SheetPhotoError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 

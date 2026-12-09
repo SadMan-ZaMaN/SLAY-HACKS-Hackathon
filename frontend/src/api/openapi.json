@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "paths": {
     "/api/health": {
@@ -168,6 +168,65 @@
                 "schema": {
                   "$ref": "#/components/schemas/SheetReading"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days/{day}/photo": {
+      "post": {
+        "summary": "Review Day Photo",
+        "description": "Read today's sheet and prepare its new hours for the supervisor to check. Saves nothing.",
+        "operationId": "review_day_photo_api_days__day__photo_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoReview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The photo itself as the request body (not a form), e.g. a JPEG straight from the phone camera.",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -659,6 +718,39 @@
         ],
         "title": "HourRecord"
       },
+      "HourReview": {
+        "properties": {
+          "hour": {
+            "type": "integer",
+            "title": "Hour"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "needs_check": {
+            "type": "integer",
+            "title": "Needs Check",
+            "description": "How many steps a person should look at."
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCell"
+            },
+            "type": "array",
+            "title": "Cells",
+            "description": "One per step, in sewing order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hour",
+          "label",
+          "needs_check",
+          "cells"
+        ],
+        "title": "HourReview"
+      },
       "Line": {
         "properties": {
           "id": {
@@ -719,12 +811,21 @@
           },
           "standard_plan_metrics": {
             "$ref": "#/components/schemas/PlanMetrics"
+          },
+          "hour_labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hour Labels",
+            "description": "The working hours as printed on the sheet, e.g. \"8\u20139\". Index 0 is the first hour."
           }
         },
         "type": "object",
         "required": [
           "line",
-          "standard_plan_metrics"
+          "standard_plan_metrics",
+          "hour_labels"
         ],
         "title": "LineOverview"
       },
@@ -865,6 +966,45 @@
           "worker_ids"
         ],
         "title": "OperationCapacity"
+      },
+      "PhotoReview": {
+        "properties": {
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourReview"
+            },
+            "type": "array",
+            "title": "Hours",
+            "description": "Hours with numbers on the sheet that aren't saved yet, in order."
+          },
+          "already_saved": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Already Saved",
+            "description": "Hours with numbers on the sheet that were saved before. They stay as saved."
+          },
+          "markers_found": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Markers Found"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours",
+          "already_saved",
+          "markers_found",
+          "seconds"
+        ],
+        "title": "PhotoReview"
       },
       "PlanMetrics": {
         "properties": {
@@ -1017,6 +1157,65 @@
           "optimized"
         ],
         "title": "PlanResponse"
+      },
+      "ReviewCell": {
+        "properties": {
+          "operation_id": {
+            "type": "integer",
+            "title": "Operation Id"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "What the reader read, or null if the boxes are empty."
+          },
+          "needs_check": {
+            "type": "boolean",
+            "title": "Needs Check"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "unsure",
+                "faint",
+                "gap",
+                "too_high",
+                "missing"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons",
+            "description": "unsure, faint, gap: from the reader. too_high: far above what the step can make in an hour. missing: no number, in an hour where other steps have one."
+          },
+          "capacity": {
+            "type": "number",
+            "title": "Capacity",
+            "description": "Pieces per hour the step can make under the plan in force that hour."
+          },
+          "picture": {
+            "type": "string",
+            "title": "Picture",
+            "description": "The step's boxes for this hour as photographed, as a JPEG data URL."
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "value",
+          "needs_check",
+          "reasons",
+          "capacity",
+          "picture"
+        ],
+        "title": "ReviewCell"
       },
       "Role": {
         "type": "string",

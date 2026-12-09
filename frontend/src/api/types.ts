@@ -22,3 +22,6 @@ export type HourRecord = Schemas["HourRecord"];
 export type StepCount = Schemas["StepCount"];
 export type StartDayRequest = Schemas["StartDayRequest"];
 export type SaveHourRequest = Schemas["SaveHourRequest"];
+export type PhotoReview = Schemas["PhotoReview"];
+export type HourReview = Schemas["HourReview"];
+export type ReviewCell = Schemas["ReviewCell"];

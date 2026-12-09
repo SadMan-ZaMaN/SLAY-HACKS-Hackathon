@@ -1,4 +1,14 @@
-import type { DayRecord, LineOverview, PlanRequest, PlanResponse, SheetRequest, StartDayRequest, Style } from "./types";
+import type {
+  DayRecord,
+  LineOverview,
+  PhotoReview,
+  PlanRequest,
+  PlanResponse,
+  SaveHourRequest,
+  SheetRequest,
+  StartDayRequest,
+  Style,
+} from "./types";
 
 /** An error the user should see, with the HTTP status (0 = no connection). */
 export class ApiError extends Error {
@@ -53,4 +63,9 @@ export const api = {
   savedPlan: (day: string, signal?: AbortSignal) => request<PlanResponse>(`/api/days/${day}/plan`, { signal }),
   startDay: (day: string, body: StartDayRequest) =>
     request<DayRecord>(`/api/days/${day}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** Reads a photo of today's sheet. Saves nothing: the supervisor checks the numbers first. */
+  reviewPhoto: (day: string, photo: Blob) =>
+    request<PhotoReview>(`/api/days/${day}/photo`, { method: "POST", body: photo, headers: { "Content-Type": photo.type || "image/jpeg" } }),
+  saveHour: (day: string, hour: number, body: SaveHourRequest) =>
+    request<DayRecord>(`/api/days/${day}/hours/${hour}`, { method: "PUT", body: JSON.stringify(body) }),
 };
