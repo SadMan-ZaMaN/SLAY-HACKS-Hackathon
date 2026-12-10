@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timezone
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,22 +10,26 @@ from app.data_loader import load_line, load_style
 from app.forecast import (
     ABSENCE_GUESS,
     LOST_HOUR_GUESS,
+    OVERTIME_OUTPUT,
     PLAN_MADE_GUESS,
     Assumptions,
     Estimate,
+    Today,
     absence_curve,
     blend,
+    check_order,
     forecast,
     full_line_per_hour,
     learn_assumptions,
     made_so_far,
+    simulate,
     today_known,
 )
 from app.line_math import evaluate_plan
 from app.main import app
 from app.optimizer import BalanceSettings, NoFeasiblePlan, balance_line
 from app.storage import OrderRecord, StepCount
-from app.work_calendar import is_working_day, sew_by, working_days
+from app.work_calendar import MAX_OVERTIME_HOURS, earliest_ship_date, is_working_day, sew_by, working_days
 
 client = TestClient(app)
 MONDAY = date(2026, 12, 14)
@@ -83,6 +88,12 @@ def test_fridays_and_public_holidays_are_days_off():
 )
 def test_sewing_must_finish_before_the_packing_days(ship, sewing_done_by):
     assert sew_by(ship) == sewing_done_by
+    assert earliest_ship_date(sewing_done_by) == ship
+
+
+def test_the_earliest_ship_date_is_the_reverse_of_sew_by():
+    for sewn in working_days(date(2026, 12, 1), 100):  # past Victory Day, Christmas and Fridays
+        assert sew_by(earliest_ship_date(sewn)) == sewn
 
 
 # --- What the line has made ---
@@ -212,6 +223,85 @@ def test_without_a_measured_curve_each_absence_costs_one_share():
     assert kept[3] == [40 / 43]
 
 
+# --- Overtime ---
+
+
+def test_in_a_certain_world_overtime_is_arithmetic():
+    # 800 shirts a day; the first overtime hour makes 85, the second 42: 885 a day with 1 hour, 927 with 2.
+    f = forecast(load_style(), order(3700, date(2026, 12, 24)), [], MONDAY, certain_world(), overtime=2)
+    # 3,700 shirts: 4.6 days, 4.2 days, 3.99 days
+    assert [w.finish_typical for w in f.what_ifs] == [date(2026, 12, 20), date(2026, 12, 20), date(2026, 12, 19)]
+    assert [w.overtime_per_worker for w in f.what_ifs] == [0, 1 * 5, 2 * 4]  # hours a day x days
+    assert (f.overtime_hours, f.finish_typical, f.expected_per_day) == (2, date(2026, 12, 19), 927)
+
+
+def test_every_legal_overtime_hour_has_an_output():
+    assert len(OVERTIME_OUTPUT) == MAX_OVERTIME_HOURS
+    assert 1 > OVERTIME_OUTPUT[0] > OVERTIME_OUTPUT[1] > 0  # tired people make less, and less again
+
+
+def test_overtime_never_lowers_the_chance():
+    f = forecast(load_style(), order(6500, date(2026, 12, 24)), [], MONDAY, guesses_only())
+    chances = [w.chance_on_time for w in f.what_ifs]
+    assert chances == sorted(chances)
+    assert chances[2] > chances[0] + 0.3
+    assert f.chance_on_time == chances[0]  # no overtime unless asked
+
+
+def test_each_overtime_hour_adds_to_the_same_future():
+    """Every what-if meets the same random days, so more overtime can't land in an unluckier future."""
+    futures = simulate(guesses_only(), None, 30)
+    assert (futures.made(1) >= futures.made(0)).all()
+    assert (futures.made(2) >= futures.made(1)).all()
+
+
+def test_looking_further_ahead_plays_out_the_same_days():
+    """Each random thing has its own stream: day 3 of run 7 doesn't depend on how many days are simulated."""
+    a, today = guesses_only(), Today(hours_left=3, per_hour=150.0)
+    short, long = simulate(a, today, 10), simulate(a, today, 40)
+    assert np.array_equal(short.regular, long.regular[:10])
+    assert np.array_equal(short.overtime, long.overtime[:10])
+
+
+# --- Can we take a new order? ---
+
+
+def test_promises_in_a_certain_world():
+    # 800 a day. The current order has 1,000 shirts left; a buyer wants 5,000 more on Thu 24 Dec.
+    # Sewing must finish by Mon 21: 6 working days, 4,800 shirts, the first 1,000 for the current order.
+    current = order(1000, date(2026, 12, 20), started_on=MONDAY)
+    c = check_order(load_style(), current, [], MONDAY, certain_world(), 5000, date(2026, 12, 24))
+    assert (c.queued_behind, c.starts_typical) == (1000, date(2026, 12, 15))
+    assert c.chance_on_time == 0.0
+    assert c.promise_quantity == 4800 - 1000
+    # All 6,000 take 7.5 days: sewn Wed 23, packed Thu 24 and Sat 26 (Fri 25 is Christmas), shipped Sun 27.
+    assert (c.finish_typical, c.promise_ship_date) == (date(2026, 12, 23), date(2026, 12, 27))
+
+
+def test_a_new_order_with_nothing_ahead_is_forecast_like_the_current_one():
+    a = guesses_only()
+    f = forecast(load_style(), order(5500, date(2026, 12, 24), started_on=MONDAY), [], MONDAY, a)
+    c = check_order(load_style(), None, [], MONDAY, a, 5500, date(2026, 12, 24))
+    assert c.what_ifs == f.what_ifs
+    assert (c.queued_behind, c.starts_typical) == (0, None)
+
+
+def test_a_new_order_waits_for_the_current_one():
+    a, ship = guesses_only(), date(2026, 12, 30)
+    current = order(3000, date(2026, 12, 20), started_on=MONDAY)
+    alone = check_order(load_style(), None, [], MONDAY, a, 7500, ship)
+    queued = check_order(load_style(), current, [], MONDAY, a, 7500, ship)
+    assert alone.chance_on_time > 0.95
+    assert queued.chance_on_time < 0.9
+    assert queued.starts_typical == forecast(load_style(), current, [], MONDAY, a).finish_typical  # the same futures
+
+
+def test_a_late_order_still_gets_a_date_to_promise():
+    f = forecast(load_style(), order(5000, date(2026, 12, 15)), [], MONDAY, guesses_only())  # sewing had to finish on the 10th
+    assert f.promise_quantity == 0
+    assert f.promise_ship_date is not None and f.promise_ship_date > f.order.ship_date
+
+
 # --- Through the API ---
 
 
@@ -230,6 +320,28 @@ def test_api_set_an_order_then_forecast_it():
     assert (f["remaining"], f["sew_by"], f["runs"]) == (5500, "2026-12-21", 5000)
     assert 0 < f["chance_on_time"] < 1
     assert sum(d["runs"] for d in f["finish_days"]) + f["not_finished"] == 5000
+
+
+def test_api_overtime_up_to_the_legal_limit():
+    client.put("/api/order", json={"reference": "PO 4471", "quantity": 6500, "ship_date": "2026-12-24", "started_on": "2026-12-14"})
+    f = client.get("/api/order/forecast", params={"day": "2026-12-14", "overtime": 2}).json()
+    assert [w["overtime_hours"] for w in f["what_ifs"]] == [0, 1, 2]
+    assert (f["overtime_hours"], f["chance_on_time"]) == (2, f["what_ifs"][2]["chance_on_time"])
+    assert client.get("/api/order/forecast", params={"day": "2026-12-14", "overtime": 3}).status_code == 422  # a 10-hour day at most
+
+
+def test_api_check_a_new_order():
+    params = {"day": "2026-12-14", "quantity": 4000, "ship_date": "2027-01-03"}
+    alone = client.get("/api/order/check", params=params).json()  # no current order: nothing ahead of it
+    assert alone["queued_behind"] == 0
+
+    client.put("/api/order", json={"reference": "PO 4471", "quantity": 5500, "ship_date": "2026-12-24", "started_on": "2026-12-14"})
+    queued = client.get("/api/order/check", params=params).json()
+    assert queued["queued_behind"] == 5500
+    assert queued["chance_on_time"] <= alone["chance_on_time"]
+    assert client.get("/api/order").json()["quantity"] == 5500  # checking saves nothing
+
+    assert client.get("/api/order/check", params={**params, "ship_date": "2026-12-14"}).status_code == 422
 
 
 def test_api_the_forecast_counts_saved_hours(store):

@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.data_loader import load_line, load_style
 from app.digit_model import load_digit_model
-from app.forecast import Forecast, forecast, full_line_per_hour, learn_assumptions
+from app.forecast import Assumptions, Forecast, OrderCheck, check_order, forecast, full_line_per_hour, learn_assumptions
 from app.hour_analysis import DayAnalysis, analyse_day
 from app.hour_review import PhotoReview, review_photo
 from app.domain import Line, LinePlan, Style
@@ -28,8 +28,9 @@ from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
+from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.8.0")
+app = FastAPI(title="LineSathi API", version="0.9.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -365,21 +366,48 @@ def set_order(request: OrderRequest, store: StoreDep) -> OrderRecord:
     return store.set_order(load_line().id, request.reference, request.quantity, request.ship_date, request.started_on, request.made_before)
 
 
-@app.get(
-    "/api/order/forecast",
-    responses={404: {"description": "No order has been set."}, 503: {"description": "The server was too busy to plan the full line. Try again."}},
-)
-def get_forecast(store: StoreDep, day: Annotated[date, Query(description="Today, in the factory's time zone.")]) -> Forecast:
-    """The chance the order ships on time, from 5,000 simulated futures of the line."""
+TodayDate = Annotated[date, Query(description="Today, in the factory's time zone.")]
+Overtime = Annotated[
+    int, Query(ge=0, le=MAX_OVERTIME_HOURS, description="Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most.")
+]
+BUSY = {503: {"description": "The server was too busy to plan the full line. Try again."}}
+
+
+def line_habits(store: Store, day: date) -> tuple[list[DayRecord], Assumptions]:
+    """The saved days, and what the forecast assumes about the line, learned from the days before `day`."""
     style, file_line = load_style(), load_line()
-    order = store.current_order(file_line.id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="Set the order first: quantity and ship date.")
     days = store.all_days(file_line.id)
     line = learn(style, file_line, days, before=day).line  # the same speeds as today's plans
     try:
         full = full_line_per_hour(style, line)
     except SolverTimedOut as error:
         raise HTTPException(status_code=503, detail="The server is busy. Try again in a moment.") from error
-    assumptions = learn_assumptions(style, days, day, full, file_line)
-    return forecast(style, order, days, day, assumptions)
+    return days, learn_assumptions(style, days, day, full, file_line)
+
+
+@app.get("/api/order/forecast", responses={404: {"description": "No order has been set."}, **BUSY})
+def get_forecast(store: StoreDep, day: TodayDate, overtime: Overtime = 0) -> Forecast:
+    """The chance the order ships on time, from 5,000 simulated futures of the line, with 0, 1 and 2 hours of overtime."""
+    order = store.current_order(load_line().id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Set the order first: quantity and ship date.")
+    days, assumptions = line_habits(store, day)
+    return forecast(load_style(), order, days, day, assumptions, overtime)
+
+
+@app.get("/api/order/check", responses={422: {"description": "The ship date isn't after today."}, **BUSY})
+def get_order_check(
+    store: StoreDep,
+    day: TodayDate,
+    quantity: Annotated[int, Query(gt=0, le=1_000_000, description="Shirts the buyer wants.")],
+    ship_date: Annotated[date, Query(description="The ship date the buyer asks for.")],
+    overtime: Overtime = 0,
+) -> OrderCheck:
+    """Can we take this order? It's sewn after what's left of the current order, in the same 5,000 futures.
+
+    Nothing is saved: set it with PUT /api/order once it's agreed."""
+    if ship_date <= day:
+        raise HTTPException(status_code=422, detail="The ship date must be after today.")
+    current = store.current_order(load_line().id)
+    days, assumptions = line_habits(store, day)
+    return check_order(load_style(), current, days, day, assumptions, quantity, ship_date, overtime)

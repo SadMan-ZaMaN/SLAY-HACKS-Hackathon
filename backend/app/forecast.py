@@ -27,9 +27,19 @@ cancel out over a long order and the forecast looks far more certain than it is.
 Every one of those numbers comes from the line's own saved days, blended with a
 starting guess while there are few of them (the same shrinkage as skill learning).
 
+Overtime: up to MAX_OVERTIME_HOURS a day after the 8 regular hours (the Labour Act's
+limit, see work_calendar.py). Tired people make less, and the second overtime hour less
+than the first: OVERTIME_OUTPUT comes from Pencavel's output-hours curve (below).
+
 The random numbers come from a fixed seed, so the same question always gets the same
-answer, and what-ifs (step 2) meet the very same random days: any difference comes
-from the change, not from luck.
+answer. Every random thing has its own stream of random numbers, so the what-ifs
+(no overtime, 1 hour, 2 hours) and a new order queued after this one meet the very
+same random days: any difference comes from the change, not from luck. These are
+called common random numbers.
+
+Promises: finish_late is the day 9 in 10 futures (PROMISE_PERCENT) have finished by.
+The safe ship date to promise is that day plus the packing days, and the safe
+quantity for the buyer's date is what 9 in 10 futures have sewn by then.
 """
 
 from __future__ import annotations
@@ -37,6 +47,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
@@ -49,13 +60,23 @@ from app.hour_review import plan_in_force
 from app.optimizer import BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.sheet_layout import MAX_HOURS
 from app.storage import DayRecord, HourRecord, OrderRecord
-from app.work_calendar import PACKING_DAYS, is_working_day, sew_by, working_days
+from app.work_calendar import MAX_OVERTIME_HOURS, PACKING_DAYS, earliest_ship_date, is_working_day, sew_by, working_days
 
 ABSENCE_CURVE_FILE = Path(__file__).parent / "data" / "absence_curve.json"
 
 RUNS = 5000  # possible futures played out
 SEED = 2026
 MAX_WORKING_DAYS = 300  # about a year ahead: later than that shows as "not finished"
+OVERTIME_CHOICES = range(MAX_OVERTIME_HOURS + 1)  # 0, 1 or 2 hours a day
+# What each overtime hour makes, as a share of a normal hour: the first and the second hour of the day.
+# From J. Pencavel, "The Productivity of Working Hours" (IZA DP 8129, 2014), Table 4 column (ii):
+# weekly output rises in step with hours up to 49, then by 126.089(H-49) - 4.533(H-49)^2, most at 63.
+# 48 -> 54 hours a week (1 hour a day for 6 days) adds 5.10 hours' worth: 0.85 an hour;
+# 54 -> 60 hours (the second hour) adds 2.55 more: 0.42 an hour. Measured over a year of weekly records
+# (1916) in a British munitions factory, on weeks of long hours, so for a few days of overtime it's
+# likely on the low side: a safe side to err on for a promise.
+OVERTIME_OUTPUT = (0.85, 0.42)
+PROMISE_PERCENT = 90  # promise what 9 in 10 futures manage
 
 # Starting guesses, each worth a few days (or hours) of the line's own data.
 ABSENCE_GUESS, ABSENCE_GUESS_DAYS = 0.06, 10.0  # factory studies in Bangladesh report about 4-9% absent
@@ -101,7 +122,23 @@ class FinishDay(BaseModel):
     runs: int = Field(description="Simulated futures that finished sewing on this day.")
 
 
-class Forecast(BaseModel):
+class Outlook(BaseModel):
+    """How an order plays out with one choice of overtime."""
+
+    overtime_hours: int = Field(description="Overtime every working day from today until the order is sewn, after the 8 regular hours.")
+    chance_on_time: float = Field(description="Share of the simulated futures that finish sewing by sew_by, 0 to 1.")
+    finish_typical: date | None = Field(description="Half the futures finish sewing by this day. null if already done, or later than a year.")
+    finish_late: date | None = Field(description="9 in 10 futures finish sewing by this day: a bad but possible case.")
+    promise_quantity: int = Field(description="Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date.")
+    promise_ship_date: date | None = Field(
+        description="The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year."
+    )
+    overtime_per_worker: int | None = Field(description="Overtime hours each worker works until finish_typical. null if that's later than a year.")
+
+
+class Forecast(Outlook):
+    """The current order, with the overtime asked for. what_ifs shows every overtime choice on the same futures."""
+
     order: OrderRecord
     made: int = Field(description="Shirts finished so far: made_before plus every saved hour since the order started.")
     remaining: int
@@ -109,12 +146,29 @@ class Forecast(BaseModel):
     packing_days: int
     working_days_left: float = Field(description="Working days from now to sew_by. Today counts for the hours not saved yet.")
     needed_per_day: float | None = Field(description="Shirts a working day needed to finish by sew_by. null if no time is left.")
-    expected_per_day: float = Field(description="What a normal full working day makes on average, by the assumptions.")
-    chance_on_time: float = Field(description="Share of the simulated futures that finish sewing by sew_by, 0 to 1.")
-    finish_typical: date | None = Field(description="Half the futures finish sewing by this day. null if already done, or later than a year.")
-    finish_late: date | None = Field(description="9 in 10 futures finish sewing by this day: a bad but possible case.")
+    expected_per_day: float = Field(description="What a full working day makes on average with this overtime, by the assumptions.")
     finish_days: list[FinishDay] = Field(description="How many futures finish on each day, from the first such day to the last.")
     not_finished: int = Field(description="Futures that don't finish within MAX_WORKING_DAYS working days.")
+    what_ifs: list[Outlook] = Field(description="The same futures with 0, 1 and 2 hours of overtime a day.")
+    runs: int
+    assumptions: Assumptions
+
+
+class OrderCheck(Outlook):
+    """Can the line take a new order? In each future it's sewn after what's left of the current order."""
+
+    quantity: int
+    ship_date: date
+    sew_by: date
+    packing_days: int
+    queued_behind: int = Field(description="Shirts of the current order still to sew before this one starts. 0 if nothing is ahead of it.")
+    starts_typical: date | None = Field(description="Half the futures finish the current order, and start this one, by this day. null if nothing is ahead of it.")
+    working_days_left: float = Field(description="Working days from now to sew_by. Today counts for the hours not saved yet.")
+    needed_per_day: float | None = Field(description="Shirts a working day needed to sew the current order's rest and this one by sew_by. null if no time is left.")
+    expected_per_day: float = Field(description="What a full working day makes on average with this overtime, by the assumptions.")
+    finish_days: list[FinishDay]
+    not_finished: int
+    what_ifs: list[Outlook] = Field(description="The same futures with 0, 1 and 2 hours of overtime a day.")
     runs: int
     assumptions: Assumptions
 
@@ -258,83 +312,207 @@ def expected_kept(a: Assumptions) -> float:
     )
 
 
-def expected_per_day(a: Assumptions) -> float:
-    """The average full working day, by the assumptions."""
-    lost = MAX_HOURS * a.lost_hour_rate.value * (1 - a.lost_hour_output.value)
-    return a.full_line_per_hour * expected_kept(a) * a.plan_made.value * (MAX_HOURS - lost)
+def expected_per_day(a: Assumptions, overtime: int = 0) -> float:
+    """The average full working day with `overtime` hours of overtime, by the assumptions."""
+    kept_of_an_hour = 1 - a.lost_hour_rate.value * (1 - a.lost_hour_output.value)  # a lost hour still makes a little
+    hours = (MAX_HOURS + sum(OVERTIME_OUTPUT[:overtime])) * kept_of_an_hour
+    return a.full_line_per_hour * expected_kept(a) * a.plan_made.value * hours
 
 
 # --- Playing out the futures ---
 
 
-def simulate(a: Assumptions, today: Today | None, days: int, runs: int = RUNS, seed: int = SEED) -> np.ndarray:
-    """Shirts made on each simulated working day: an array of days x runs."""
-    rng = np.random.default_rng(seed)
+@dataclass(frozen=True)
+class Futures:
+    """The simulated working days: shirts made in the regular hours (days x runs), and what each
+    overtime hour would add on top (days x MAX_OVERTIME_HOURS x runs)."""
+
+    regular: np.ndarray
+    overtime: np.ndarray
+
+    def made(self, overtime_hours: int) -> np.ndarray:
+        """Shirts made each day with this much overtime: days x runs."""
+        return self.regular + self.overtime[:, :overtime_hours].sum(axis=1)
+
+
+def simulate(a: Assumptions, today: Today | None, days: int, runs: int = RUNS, seed: int = SEED) -> Futures:
+    """Every random thing draws from its own stream, day by day: day i of run j comes out the same
+    whether the simulation looks 10 days ahead or 100."""
+    absences, picks, averages, daily, lost_regular, lost_extra = (
+        np.random.default_rng(stream) for stream in np.random.SeedSequence(seed).spawn(6)
+    )
     hours = np.full((days, 1), MAX_HOURS)
     if today is not None:
         hours[0] = today.hours_left
 
-    absent = rng.binomial(a.workers, a.absence_rate.value, size=(days, runs))
+    absent = absences.binomial(a.workers, a.absence_rate.value, size=(days, runs))
     # For each day, one of the measured outcomes for that many people absent.
     widest = max(len(row) for row in a.kept_when_absent)
     table = np.array([[row[i % len(row)] for i in range(widest)] for row in a.kept_when_absent])
-    pick = rng.integers(0, widest, size=(days, runs))
+    pick = picks.integers(0, widest, size=(days, runs))
     per_hour = a.full_line_per_hour * table[np.minimum(absent, len(table) - 1), pick]
     if today is not None and today.per_hour is not None:
         per_hour[0] = today.per_hour  # today's plan already knows who came in
 
-    average = a.plan_made.value + rng.normal(0, a.plan_made_uncertainty, size=(1, runs))  # one per future
-    plan_made = np.clip(average + rng.normal(0, a.plan_made_spread, size=(days, runs)), *PLAN_MADE_LIMITS)
-    lost = rng.binomial(np.broadcast_to(hours, (days, runs)), a.lost_hour_rate.value)
-    return per_hour * plan_made * (hours - lost + a.lost_hour_output.value * lost)
+    average = a.plan_made.value + averages.normal(0, a.plan_made_uncertainty, size=(1, runs))  # one per future
+    plan_made = np.clip(average + daily.normal(0, a.plan_made_spread, size=(days, runs)), *PLAN_MADE_LIMITS)
+    an_hour = per_hour * plan_made  # shirts in a normal hour
+
+    lost = lost_regular.binomial(np.broadcast_to(hours, (days, runs)), a.lost_hour_rate.value)
+    regular = an_hour * (hours - lost + a.lost_hour_output.value * lost)
+
+    # Each overtime hour gets its own roll of the dice, the same in every what-if: 2 hours of
+    # overtime are the 1-hour future plus one more hour, never a luckier or unluckier future.
+    extra_lost = lost_extra.random(size=(days, MAX_OVERTIME_HOURS, runs)) < a.lost_hour_rate.value
+    each_hour = np.array(OVERTIME_OUTPUT)[None, :, None]  # the first overtime hour, the second
+    overtime = each_hour * an_hour[:, None, :] * np.where(extra_lost, a.lost_hour_output.value, 1.0)
+    return Futures(regular, overtime)
 
 
-def forecast(style: Style, order: OrderRecord, days: list[DayRecord], today: date, a: Assumptions, runs: int = RUNS) -> Forecast:
-    made = made_so_far(style, order, days, today)
+def days_to(deadline: date, calendar: list[date]) -> int:
+    """How many of the calendar's working days are on or before the deadline."""
+    return sum(day <= deadline for day in calendar)
+
+
+def timeline(a: Assumptions, records: list[DayRecord], today: date, shirts: int, deadline: date) -> tuple[Today | None, list[date]]:
+    """What's known about today, and the working days to simulate: far enough ahead for nearly every
+    future to sew `shirts` (twice the average days needed, plus a margin), and at least to the deadline."""
+    known = today_known(next((d for d in records if d.day == today), None), today)
+    calendar = [today, *working_days(today + timedelta(days=1), MAX_WORKING_DAYS - 1)] if known else working_days(today, MAX_WORKING_DAYS)
+    per_day = expected_per_day(a)
+    needed = MAX_WORKING_DAYS if per_day <= 0 else math.ceil(2 * shirts / per_day) + 10
+    return known, calendar[: max(needed, days_to(deadline, calendar))]
+
+
+def days_left(deadline: date, calendar: list[date], known: Today | None) -> float:
+    """Working days from now to the deadline. Today counts for the hours not saved yet."""
+    count = days_to(deadline, calendar)
+    if count and known:
+        return count - 1 + known.hours_left / MAX_HOURS
+    return float(count)
+
+
+def finish_index(total: np.ndarray, shirts: float) -> np.ndarray:
+    """For each future, the index of the day its running total first reaches `shirts`; len(total) if it never does."""
+    done = total >= shirts
+    return np.where(done.any(axis=0), done.argmax(axis=0), len(total))
+
+
+def day_index(finish: np.ndarray, percent: float) -> int:
+    """The day index by which `percent`% of the futures have finished (rounding up, so at least that share)."""
+    return int(np.percentile(finish, percent, method="higher"))
+
+
+def outlook(
+    total: np.ndarray, ahead: int, need: int, already: int, quantity: int, calendar: list[date], deadline: date, overtime: int
+) -> tuple[Outlook, np.ndarray]:
+    """How an order plays out in these futures, and each future's finishing day index.
+
+    `total` is each future's running total of shirts from today (days x runs). The first `ahead` of
+    them go to the order before this one; the next `need` finish this one. `already` were made before today."""
+    finish = finish_index(total, ahead + need)
+    on_time = days_to(deadline, calendar)
+    by_deadline = total[on_time - 1] - ahead if on_time else np.zeros(total.shape[1])
+    sure = float(np.percentile(by_deadline, 100 - PROMISE_PERCENT, method="lower"))  # 9 in 10 futures sew at least this
+    typical, late = day_index(finish, 50), day_index(finish, PROMISE_PERCENT)
+    within = len(calendar)
+    result = Outlook(
+        overtime_hours=overtime,
+        chance_on_time=float(np.mean(finish < on_time)),
+        finish_typical=calendar[typical] if typical < within else None,
+        finish_late=calendar[late] if late < within else None,
+        promise_quantity=min(quantity, already + max(0, math.floor(round(sure, 6)))),
+        promise_ship_date=earliest_ship_date(calendar[late]) if late < within else None,
+        overtime_per_worker=overtime * (typical + 1) if typical < within else None,  # overtime on every day up to the finish
+    )
+    return result, finish
+
+
+def finish_counts(finish: np.ndarray, calendar: list[date]) -> tuple[list[FinishDay], int]:
+    """How many futures finish on each day, from the first such day to the last; and how many never do."""
+    finished = finish < len(calendar)
+    counts = np.bincount(finish[finished], minlength=len(calendar))
+    nonzero = np.flatnonzero(counts)
+    shown = range(nonzero[0], nonzero[-1] + 1) if len(nonzero) else range(0)
+    return [FinishDay(day=calendar[i], runs=int(counts[i])) for i in shown], int((~finished).sum())
+
+
+def forecast(
+    style: Style, order: OrderRecord, records: list[DayRecord], today: date, a: Assumptions, overtime: int = 0, runs: int = RUNS
+) -> Forecast:
+    """The current order's chance to ship on time with `overtime` hours a day, and every other overtime choice."""
+    made = made_so_far(style, order, records, today)
     remaining = max(0, order.quantity - made)
     deadline = sew_by(order.ship_date)
-
-    known = today_known(next((d for d in days if d.day == today), None), today)
-    per_day = expected_per_day(a)
-    # Simulate far enough ahead for nearly every run to finish: twice the average days needed, plus a margin.
-    horizon = MAX_WORKING_DAYS if per_day <= 0 else min(MAX_WORKING_DAYS, math.ceil(2 * remaining / per_day) + 10)
-    calendar = [today, *working_days(today + timedelta(days=1), horizon - 1)] if known else working_days(today, horizon)
-
-    day_shares = [known.hours_left / MAX_HOURS if known and i == 0 else 1.0 for i in range(len(calendar))]
-    days_left = sum(share for share, d in zip(day_shares, calendar, strict=True) if d <= deadline)
+    known, calendar = timeline(a, records, today, remaining, deadline)
+    left = days_left(deadline, calendar, known)
     common = {
         "order": order,
         "made": made,
         "remaining": remaining,
         "sew_by": deadline,
         "packing_days": PACKING_DAYS,
-        "working_days_left": round(days_left, 2),
-        "needed_per_day": round(remaining / days_left, 1) if days_left > 0 else None,
-        "expected_per_day": round(per_day, 1),
+        "working_days_left": round(left, 2),
+        "needed_per_day": round(remaining / left, 1) if left > 0 else None,
+        "expected_per_day": round(expected_per_day(a, overtime), 1),
         "runs": runs,
         "assumptions": a,
     }
     if remaining == 0:
-        return Forecast(**common, chance_on_time=1.0, finish_typical=None, finish_late=None, finish_days=[], not_finished=0)
+        sewn = [
+            Outlook(
+                overtime_hours=o, chance_on_time=1.0, finish_typical=None, finish_late=None,
+                promise_quantity=order.quantity, promise_ship_date=None, overtime_per_worker=0,
+            )  # fmt: skip
+            for o in OVERTIME_CHOICES
+        ]
+        return Forecast(**common, **sewn[overtime].model_dump(), finish_days=[], not_finished=0, what_ifs=sewn)
 
-    total = simulate(a, known, len(calendar), runs).cumsum(axis=0)
-    done = total >= remaining
-    finished = done.any(axis=0)
-    finish = np.where(finished, done.argmax(axis=0), len(calendar))  # index of the finishing day; past the end if never
+    futures = simulate(a, known, len(calendar), runs)
+    results = [outlook(futures.made(o).cumsum(axis=0), 0, remaining, made, order.quantity, calendar, deadline, o) for o in OVERTIME_CHOICES]
+    chosen, finish = results[overtime]
+    finish_days, not_finished = finish_counts(finish, calendar)
+    return Forecast(**common, **chosen.model_dump(), finish_days=finish_days, not_finished=not_finished, what_ifs=[o for o, _ in results])
 
-    def date_at(percent: int) -> date | None:
-        i = int(np.percentile(finish, percent, method="higher"))
-        return calendar[i] if i < len(calendar) else None
 
-    counts = np.bincount(finish[finished], minlength=len(calendar))
-    nonzero = np.flatnonzero(counts)
-    shown = range(nonzero[0], nonzero[-1] + 1) if len(nonzero) else range(0)
-    last_on_time = sum(d <= deadline for d in calendar) - 1
-    return Forecast(
-        **common,
-        chance_on_time=float(np.mean(finish <= last_on_time)),
-        finish_typical=date_at(50),
-        finish_late=date_at(90),
-        finish_days=[FinishDay(day=calendar[i], runs=int(counts[i])) for i in shown],
-        not_finished=int((~finished).sum()),
+def check_order(
+    style: Style,
+    current: OrderRecord | None,
+    records: list[DayRecord],
+    today: date,
+    a: Assumptions,
+    quantity: int,
+    ship_date: date,
+    overtime: int = 0,
+    runs: int = RUNS,
+) -> OrderCheck:
+    """Can the line take a new order? In every future it's sewn after what's left of the current one,
+    on the same futures as the current order's forecast."""
+    ahead = 0 if current is None else max(0, current.quantity - made_so_far(style, current, records, today))
+    deadline = sew_by(ship_date)
+    known, calendar = timeline(a, records, today, ahead + quantity, deadline)
+    left = days_left(deadline, calendar, known)
+
+    futures = simulate(a, known, len(calendar), runs)
+    totals = [futures.made(o).cumsum(axis=0) for o in OVERTIME_CHOICES]
+    results = [outlook(total, ahead, quantity, 0, quantity, calendar, deadline, o) for o, total in zip(OVERTIME_CHOICES, totals, strict=True)]
+    chosen, finish = results[overtime]
+    starts = day_index(finish_index(totals[overtime], ahead), 50) if ahead else len(calendar)
+    finish_days, not_finished = finish_counts(finish, calendar)
+    return OrderCheck(
+        **chosen.model_dump(),
+        quantity=quantity,
+        ship_date=ship_date,
+        sew_by=deadline,
+        packing_days=PACKING_DAYS,
+        queued_behind=ahead,
+        starts_typical=calendar[starts] if starts < len(calendar) else None,
+        working_days_left=round(left, 2),
+        needed_per_day=round((ahead + quantity) / left, 1) if left > 0 else None,
+        expected_per_day=round(expected_per_day(a, overtime), 1),
+        finish_days=finish_days,
+        not_finished=not_finished,
+        what_ifs=[o for o, _ in results],
+        runs=runs,
+        assumptions=a,
     )

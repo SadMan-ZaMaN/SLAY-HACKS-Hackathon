@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "paths": {
     "/api/health": {
@@ -646,7 +646,7 @@
     "/api/order/forecast": {
       "get": {
         "summary": "Get Forecast",
-        "description": "The chance the order ships on time, from 5,000 simulated futures of the line.",
+        "description": "The chance the order ships on time, from 5,000 simulated futures of the line, with 0, 1 and 2 hours of overtime.",
         "operationId": "get_forecast_api_order_forecast_get",
         "parameters": [
           {
@@ -660,6 +660,20 @@
               "title": "Day"
             },
             "description": "Today, in the factory's time zone."
+          },
+          {
+            "name": "overtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 0,
+              "description": "Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most.",
+              "default": 0,
+              "title": "Overtime"
+            },
+            "description": "Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most."
           }
         ],
         "responses": {
@@ -688,6 +702,84 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/order/check": {
+      "get": {
+        "summary": "Get Order Check",
+        "description": "Can we take this order? It's sewn after what's left of the current order, in the same 5,000 futures.\n\nNothing is saved: set it with PUT /api/order once it's agreed.",
+        "operationId": "get_order_check_api_order_check_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "exclusiveMinimum": 0,
+              "description": "Shirts the buyer wants.",
+              "title": "Quantity"
+            },
+            "description": "Shirts the buyer wants."
+          },
+          {
+            "name": "ship_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "The ship date the buyer asks for.",
+              "title": "Ship Date"
+            },
+            "description": "The ship date the buyer asks for."
+          },
+          {
+            "name": "overtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 0,
+              "description": "Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most.",
+              "default": 0,
+              "title": "Overtime"
+            },
+            "description": "Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCheck"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ship date isn't after today."
+          },
+          "503": {
+            "description": "The server was too busy to plan the full line. Try again."
           }
         }
       }
@@ -1074,6 +1166,72 @@
       },
       "Forecast": {
         "properties": {
+          "overtime_hours": {
+            "type": "integer",
+            "title": "Overtime Hours",
+            "description": "Overtime every working day from today until the order is sewn, after the 8 regular hours."
+          },
+          "chance_on_time": {
+            "type": "number",
+            "title": "Chance On Time",
+            "description": "Share of the simulated futures that finish sewing by sew_by, 0 to 1."
+          },
+          "finish_typical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Typical",
+            "description": "Half the futures finish sewing by this day. null if already done, or later than a year."
+          },
+          "finish_late": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Late",
+            "description": "9 in 10 futures finish sewing by this day: a bad but possible case."
+          },
+          "promise_quantity": {
+            "type": "integer",
+            "title": "Promise Quantity",
+            "description": "Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date."
+          },
+          "promise_ship_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Ship Date",
+            "description": "The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year."
+          },
+          "overtime_per_worker": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overtime Per Worker",
+            "description": "Overtime hours each worker works until finish_typical. null if that's later than a year."
+          },
           "order": {
             "$ref": "#/components/schemas/OrderRecord"
           },
@@ -1116,38 +1274,7 @@
           "expected_per_day": {
             "type": "number",
             "title": "Expected Per Day",
-            "description": "What a normal full working day makes on average, by the assumptions."
-          },
-          "chance_on_time": {
-            "type": "number",
-            "title": "Chance On Time",
-            "description": "Share of the simulated futures that finish sewing by sew_by, 0 to 1."
-          },
-          "finish_typical": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish Typical",
-            "description": "Half the futures finish sewing by this day. null if already done, or later than a year."
-          },
-          "finish_late": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish Late",
-            "description": "9 in 10 futures finish sewing by this day: a bad but possible case."
+            "description": "What a full working day makes on average with this overtime, by the assumptions."
           },
           "finish_days": {
             "items": {
@@ -1162,6 +1289,14 @@
             "title": "Not Finished",
             "description": "Futures that don't finish within MAX_WORKING_DAYS working days."
           },
+          "what_ifs": {
+            "items": {
+              "$ref": "#/components/schemas/Outlook"
+            },
+            "type": "array",
+            "title": "What Ifs",
+            "description": "The same futures with 0, 1 and 2 hours of overtime a day."
+          },
           "runs": {
             "type": "integer",
             "title": "Runs"
@@ -1172,6 +1307,13 @@
         },
         "type": "object",
         "required": [
+          "overtime_hours",
+          "chance_on_time",
+          "finish_typical",
+          "finish_late",
+          "promise_quantity",
+          "promise_ship_date",
+          "overtime_per_worker",
           "order",
           "made",
           "remaining",
@@ -1180,15 +1322,14 @@
           "working_days_left",
           "needed_per_day",
           "expected_per_day",
-          "chance_on_time",
-          "finish_typical",
-          "finish_late",
           "finish_days",
           "not_finished",
+          "what_ifs",
           "runs",
           "assumptions"
         ],
-        "title": "Forecast"
+        "title": "Forecast",
+        "description": "The current order, with the overtime asked for. what_ifs shows every overtime choice on the same futures."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1610,6 +1751,186 @@
         ],
         "title": "OperationCapacity"
       },
+      "OrderCheck": {
+        "properties": {
+          "overtime_hours": {
+            "type": "integer",
+            "title": "Overtime Hours",
+            "description": "Overtime every working day from today until the order is sewn, after the 8 regular hours."
+          },
+          "chance_on_time": {
+            "type": "number",
+            "title": "Chance On Time",
+            "description": "Share of the simulated futures that finish sewing by sew_by, 0 to 1."
+          },
+          "finish_typical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Typical",
+            "description": "Half the futures finish sewing by this day. null if already done, or later than a year."
+          },
+          "finish_late": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Late",
+            "description": "9 in 10 futures finish sewing by this day: a bad but possible case."
+          },
+          "promise_quantity": {
+            "type": "integer",
+            "title": "Promise Quantity",
+            "description": "Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date."
+          },
+          "promise_ship_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Ship Date",
+            "description": "The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year."
+          },
+          "overtime_per_worker": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overtime Per Worker",
+            "description": "Overtime hours each worker works until finish_typical. null if that's later than a year."
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "ship_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Ship Date"
+          },
+          "sew_by": {
+            "type": "string",
+            "format": "date",
+            "title": "Sew By"
+          },
+          "packing_days": {
+            "type": "integer",
+            "title": "Packing Days"
+          },
+          "queued_behind": {
+            "type": "integer",
+            "title": "Queued Behind",
+            "description": "Shirts of the current order still to sew before this one starts. 0 if nothing is ahead of it."
+          },
+          "starts_typical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts Typical",
+            "description": "Half the futures finish the current order, and start this one, by this day. null if nothing is ahead of it."
+          },
+          "working_days_left": {
+            "type": "number",
+            "title": "Working Days Left",
+            "description": "Working days from now to sew_by. Today counts for the hours not saved yet."
+          },
+          "needed_per_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed Per Day",
+            "description": "Shirts a working day needed to sew the current order's rest and this one by sew_by. null if no time is left."
+          },
+          "expected_per_day": {
+            "type": "number",
+            "title": "Expected Per Day",
+            "description": "What a full working day makes on average with this overtime, by the assumptions."
+          },
+          "finish_days": {
+            "items": {
+              "$ref": "#/components/schemas/FinishDay"
+            },
+            "type": "array",
+            "title": "Finish Days"
+          },
+          "not_finished": {
+            "type": "integer",
+            "title": "Not Finished"
+          },
+          "what_ifs": {
+            "items": {
+              "$ref": "#/components/schemas/Outlook"
+            },
+            "type": "array",
+            "title": "What Ifs",
+            "description": "The same futures with 0, 1 and 2 hours of overtime a day."
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "assumptions": {
+            "$ref": "#/components/schemas/Assumptions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "overtime_hours",
+          "chance_on_time",
+          "finish_typical",
+          "finish_late",
+          "promise_quantity",
+          "promise_ship_date",
+          "overtime_per_worker",
+          "quantity",
+          "ship_date",
+          "sew_by",
+          "packing_days",
+          "queued_behind",
+          "starts_typical",
+          "working_days_left",
+          "needed_per_day",
+          "expected_per_day",
+          "finish_days",
+          "not_finished",
+          "what_ifs",
+          "runs",
+          "assumptions"
+        ],
+        "title": "OrderCheck",
+        "description": "Can the line take a new order? In each future it's sewn after what's left of the current order."
+      },
       "OrderRecord": {
         "properties": {
           "id": {
@@ -1710,6 +2031,88 @@
           "started_on"
         ],
         "title": "OrderRequest"
+      },
+      "Outlook": {
+        "properties": {
+          "overtime_hours": {
+            "type": "integer",
+            "title": "Overtime Hours",
+            "description": "Overtime every working day from today until the order is sewn, after the 8 regular hours."
+          },
+          "chance_on_time": {
+            "type": "number",
+            "title": "Chance On Time",
+            "description": "Share of the simulated futures that finish sewing by sew_by, 0 to 1."
+          },
+          "finish_typical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Typical",
+            "description": "Half the futures finish sewing by this day. null if already done, or later than a year."
+          },
+          "finish_late": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Late",
+            "description": "9 in 10 futures finish sewing by this day: a bad but possible case."
+          },
+          "promise_quantity": {
+            "type": "integer",
+            "title": "Promise Quantity",
+            "description": "Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date."
+          },
+          "promise_ship_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Ship Date",
+            "description": "The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year."
+          },
+          "overtime_per_worker": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overtime Per Worker",
+            "description": "Overtime hours each worker works until finish_typical. null if that's later than a year."
+          }
+        },
+        "type": "object",
+        "required": [
+          "overtime_hours",
+          "chance_on_time",
+          "finish_typical",
+          "finish_late",
+          "promise_quantity",
+          "promise_ship_date",
+          "overtime_per_worker"
+        ],
+        "title": "Outlook",
+        "description": "How an order plays out with one choice of overtime."
       },
       "PhotoReview": {
         "properties": {

@@ -279,9 +279,31 @@ export interface paths {
         };
         /**
          * Get Forecast
-         * @description The chance the order ships on time, from 5,000 simulated futures of the line.
+         * @description The chance the order ships on time, from 5,000 simulated futures of the line, with 0, 1 and 2 hours of overtime.
          */
         get: operations["get_forecast_api_order_forecast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/order/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Order Check
+         * @description Can we take this order? It's sewn after what's left of the current order, in the same 5,000 futures.
+         *
+         *     Nothing is saved: set it with PUT /api/order once it's agreed.
+         */
+        get: operations["get_order_check_api_order_check_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -475,8 +497,46 @@ export interface components {
              */
             runs: number;
         };
-        /** Forecast */
+        /**
+         * Forecast
+         * @description The current order, with the overtime asked for. what_ifs shows every overtime choice on the same futures.
+         */
         Forecast: {
+            /**
+             * Overtime Hours
+             * @description Overtime every working day from today until the order is sewn, after the 8 regular hours.
+             */
+            overtime_hours: number;
+            /**
+             * Chance On Time
+             * @description Share of the simulated futures that finish sewing by sew_by, 0 to 1.
+             */
+            chance_on_time: number;
+            /**
+             * Finish Typical
+             * @description Half the futures finish sewing by this day. null if already done, or later than a year.
+             */
+            finish_typical: string | null;
+            /**
+             * Finish Late
+             * @description 9 in 10 futures finish sewing by this day: a bad but possible case.
+             */
+            finish_late: string | null;
+            /**
+             * Promise Quantity
+             * @description Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date.
+             */
+            promise_quantity: number;
+            /**
+             * Promise Ship Date
+             * @description The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year.
+             */
+            promise_ship_date: string | null;
+            /**
+             * Overtime Per Worker
+             * @description Overtime hours each worker works until finish_typical. null if that's later than a year.
+             */
+            overtime_per_worker: number | null;
             order: components["schemas"]["OrderRecord"];
             /**
              * Made
@@ -505,24 +565,9 @@ export interface components {
             needed_per_day: number | null;
             /**
              * Expected Per Day
-             * @description What a normal full working day makes on average, by the assumptions.
+             * @description What a full working day makes on average with this overtime, by the assumptions.
              */
             expected_per_day: number;
-            /**
-             * Chance On Time
-             * @description Share of the simulated futures that finish sewing by sew_by, 0 to 1.
-             */
-            chance_on_time: number;
-            /**
-             * Finish Typical
-             * @description Half the futures finish sewing by this day. null if already done, or later than a year.
-             */
-            finish_typical: string | null;
-            /**
-             * Finish Late
-             * @description 9 in 10 futures finish sewing by this day: a bad but possible case.
-             */
-            finish_late: string | null;
             /**
              * Finish Days
              * @description How many futures finish on each day, from the first such day to the last.
@@ -533,6 +578,11 @@ export interface components {
              * @description Futures that don't finish within MAX_WORKING_DAYS working days.
              */
             not_finished: number;
+            /**
+             * What Ifs
+             * @description The same futures with 0, 1 and 2 hours of overtime a day.
+             */
+            what_ifs: components["schemas"]["Outlook"][];
             /** Runs */
             runs: number;
             assumptions: components["schemas"]["Assumptions"];
@@ -765,6 +815,98 @@ export interface components {
             /** Worker Ids */
             worker_ids: string[];
         };
+        /**
+         * OrderCheck
+         * @description Can the line take a new order? In each future it's sewn after what's left of the current order.
+         */
+        OrderCheck: {
+            /**
+             * Overtime Hours
+             * @description Overtime every working day from today until the order is sewn, after the 8 regular hours.
+             */
+            overtime_hours: number;
+            /**
+             * Chance On Time
+             * @description Share of the simulated futures that finish sewing by sew_by, 0 to 1.
+             */
+            chance_on_time: number;
+            /**
+             * Finish Typical
+             * @description Half the futures finish sewing by this day. null if already done, or later than a year.
+             */
+            finish_typical: string | null;
+            /**
+             * Finish Late
+             * @description 9 in 10 futures finish sewing by this day: a bad but possible case.
+             */
+            finish_late: string | null;
+            /**
+             * Promise Quantity
+             * @description Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date.
+             */
+            promise_quantity: number;
+            /**
+             * Promise Ship Date
+             * @description The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year.
+             */
+            promise_ship_date: string | null;
+            /**
+             * Overtime Per Worker
+             * @description Overtime hours each worker works until finish_typical. null if that's later than a year.
+             */
+            overtime_per_worker: number | null;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Ship Date
+             * Format: date
+             */
+            ship_date: string;
+            /**
+             * Sew By
+             * Format: date
+             */
+            sew_by: string;
+            /** Packing Days */
+            packing_days: number;
+            /**
+             * Queued Behind
+             * @description Shirts of the current order still to sew before this one starts. 0 if nothing is ahead of it.
+             */
+            queued_behind: number;
+            /**
+             * Starts Typical
+             * @description Half the futures finish the current order, and start this one, by this day. null if nothing is ahead of it.
+             */
+            starts_typical: string | null;
+            /**
+             * Working Days Left
+             * @description Working days from now to sew_by. Today counts for the hours not saved yet.
+             */
+            working_days_left: number;
+            /**
+             * Needed Per Day
+             * @description Shirts a working day needed to sew the current order's rest and this one by sew_by. null if no time is left.
+             */
+            needed_per_day: number | null;
+            /**
+             * Expected Per Day
+             * @description What a full working day makes on average with this overtime, by the assumptions.
+             */
+            expected_per_day: number;
+            /** Finish Days */
+            finish_days: components["schemas"]["FinishDay"][];
+            /** Not Finished */
+            not_finished: number;
+            /**
+             * What Ifs
+             * @description The same futures with 0, 1 and 2 hours of overtime a day.
+             */
+            what_ifs: components["schemas"]["Outlook"][];
+            /** Runs */
+            runs: number;
+            assumptions: components["schemas"]["Assumptions"];
+        };
         /** OrderRecord */
         OrderRecord: {
             /** Id */
@@ -834,6 +976,47 @@ export interface components {
              * @default 0
              */
             made_before: number;
+        };
+        /**
+         * Outlook
+         * @description How an order plays out with one choice of overtime.
+         */
+        Outlook: {
+            /**
+             * Overtime Hours
+             * @description Overtime every working day from today until the order is sewn, after the 8 regular hours.
+             */
+            overtime_hours: number;
+            /**
+             * Chance On Time
+             * @description Share of the simulated futures that finish sewing by sew_by, 0 to 1.
+             */
+            chance_on_time: number;
+            /**
+             * Finish Typical
+             * @description Half the futures finish sewing by this day. null if already done, or later than a year.
+             */
+            finish_typical: string | null;
+            /**
+             * Finish Late
+             * @description 9 in 10 futures finish sewing by this day: a bad but possible case.
+             */
+            finish_late: string | null;
+            /**
+             * Promise Quantity
+             * @description Shirts of the order sewn by sew_by in 9 of 10 futures: the most it's safe to promise for the ship date.
+             */
+            promise_quantity: number;
+            /**
+             * Promise Ship Date
+             * @description The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year.
+             */
+            promise_ship_date: string | null;
+            /**
+             * Overtime Per Worker
+             * @description Overtime hours each worker works until finish_typical. null if that's later than a year.
+             */
+            overtime_per_worker: number | null;
         };
         /** PhotoReview */
         PhotoReview: {
@@ -1634,6 +1817,8 @@ export interface operations {
             query: {
                 /** @description Today, in the factory's time zone. */
                 day: string;
+                /** @description Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most. */
+                overtime?: number;
             };
             header?: never;
             path?: never;
@@ -1665,6 +1850,49 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description The server was too busy to plan the full line. Try again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_order_check_api_order_check_get: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+                /** @description Shirts the buyer wants. */
+                quantity: number;
+                /** @description The ship date the buyer asks for. */
+                ship_date: string;
+                /** @description Overtime hours every working day, after the 8 regular hours. The Labour Act allows 2 at most. */
+                overtime?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCheck"];
+                };
+            };
+            /** @description The ship date isn't after today. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The server was too busy to plan the full line. Try again. */
             503: {
