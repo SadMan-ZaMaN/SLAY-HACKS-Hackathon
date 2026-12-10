@@ -8,6 +8,7 @@ const COLUMN = "mx-auto w-full max-w-[1160px] px-5 sm:px-8 lg:px-12";
 const PAGES = [
   { path: "/", label: "Morning plan" },
   { path: "/hour", label: "This hour" },
+  { path: "/order", label: "Order" },
 ];
 
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
@@ -36,7 +37,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
               );
             })}
           </nav>
-          <p className="ml-auto text-sm text-muted">
+          <p className="ml-auto hidden text-sm text-muted sm:block">
             Line A<span className="hidden sm:inline"> · Basic polo · {todayLabel()}</span>
           </p>
         </div>

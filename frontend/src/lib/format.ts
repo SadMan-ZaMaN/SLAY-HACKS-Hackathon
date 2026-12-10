@@ -4,6 +4,39 @@ export const perHour = (n: number) => Math.round(n).toLocaleString("en");
 /** A fraction as a percentage: 0.547 -> "55%". */
 export const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
 
+/**
+ * A chance as a percentage that never rounds away the doubt: 0.996 is "over 99%",
+ * not "100%", and 0.003 is "under 1%", not "0%". Only certainty says 0% or 100%.
+ * `short` (">99%", "<1%") is for big figures where space is tight.
+ */
+export function chance(fraction: number, short = false): string {
+  if (fraction > 0 && fraction < 0.01) return short ? "<1%" : "under 1%";
+  if (fraction > 0.99 && fraction < 1) return short ? ">99%" : "over 99%";
+  return percent(fraction);
+}
+
+/** A whole number of things with thousands separators: 6500 -> "6,500". */
+export const count = (n: number) => Math.round(n).toLocaleString("en");
+
+/** A YYYY-MM-DD date as "Mon 21 Dec". Read as a local date, so no time zone can move it a day. */
+export function dayLabel(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(localDate(iso));
+}
+
+/** A YYYY-MM-DD date as midnight in the phone's own time zone. */
+export function localDate(iso: string): Date {
+  const [year = 1970, month = 1, day = 1] = iso.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** Working time left, from the forecast's days (today counts for its unsaved hours): 5.25 -> "5 working days and 2 hours". */
+export function workingTimeLeft(days: number, hoursPerDay = 8): string {
+  const whole = Math.floor(days + 1e-9);
+  const hours = Math.round((days - whole) * hoursPerDay);
+  const parts = [whole > 0 ? plural(whole, "working day") : null, hours > 0 ? plural(hours, "hour") : null].filter(Boolean);
+  return parts.length > 0 ? parts.join(" and ") : "no working time";
+}
+
 /** "Rahima", "Rahima and Karim", "Rahima, Karim and Shirin". */
 export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";

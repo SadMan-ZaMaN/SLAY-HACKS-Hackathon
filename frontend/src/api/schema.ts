@@ -356,6 +356,11 @@ export interface components {
             lost_hour_rate: components["schemas"]["Estimate"];
             /** @description What a lost hour still makes, as a share of its plan. */
             lost_hour_output: components["schemas"]["Estimate"];
+            /**
+             * Overtime Output
+             * @description What each overtime hour of the day makes, as a share of a normal hour: the first, then the second (from Pencavel's output-hours curve).
+             */
+            overtime_output?: number[];
         };
         /** BalanceResult */
         BalanceResult: {

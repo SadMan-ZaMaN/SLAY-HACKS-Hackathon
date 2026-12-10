@@ -2,7 +2,11 @@ import type {
   ChangePlanRequest,
   DayAnalysis,
   DayRecord,
+  Forecast,
   LineOverview,
+  OrderCheck,
+  OrderRecord,
+  OrderRequest,
   PhotoReview,
   PlanRequest,
   PlanResponse,
@@ -36,12 +40,25 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
-    const detail =
-      body && typeof body === "object" && "detail" in body && typeof body.detail === "string" ? body.detail : null;
+    const detail = body && typeof body === "object" && "detail" in body ? detailText(body.detail) : null;
     // Without a detail message, a 5xx from the dev proxy means the backend isn't running.
     throw new ApiError(response.status, detail ?? (response.status >= 500 ? NO_CONNECTION : `Request failed (${response.status})`));
   }
   return response;
+}
+
+/**
+ * The backend's error message. Our own errors send one sentence; a request that
+ * fails validation (422) sends a list, e.g. [{"msg": "Value error, The ship date must be after..."}].
+ */
+function detailText(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return null;
+  const messages = detail
+    .map((item: unknown) => (item && typeof item === "object" && "msg" in item && typeof item.msg === "string" ? item.msg : null))
+    .filter((msg): msg is string => msg !== null)
+    .map((msg) => msg.replace(/^Value error, /, ""));
+  return messages.length > 0 ? messages.join(" ") : null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -74,4 +91,17 @@ export const api = {
   /** Works to a new plan from an hour not yet counted. */
   changePlan: (day: string, fromHour: number, body: ChangePlanRequest) =>
     request<DayRecord>(`/api/days/${day}/plans/${fromHour}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** The order the line is sewing, or null if none has been set. */
+  order: (signal?: AbortSignal) => request<OrderRecord | null>("/api/order", { signal }),
+  /** Sets the order the line is sewing. The previous one is kept as history. */
+  setOrder: (body: OrderRequest) => request<OrderRecord>("/api/order", { method: "PUT", body: JSON.stringify(body) }),
+  /** The chance the order ships on time, with this many hours of overtime a day (0 to 2). */
+  forecast: (day: string, overtime: number, signal?: AbortSignal) =>
+    request<Forecast>(`/api/order/forecast?${new URLSearchParams({ day, overtime: String(overtime) })}`, { signal }),
+  /** Could the line take a new order after the current one? Saves nothing. */
+  checkOrder: (day: string, quantity: number, shipDate: string, overtime: number, signal?: AbortSignal) =>
+    request<OrderCheck>(
+      `/api/order/check?${new URLSearchParams({ day, quantity: String(quantity), ship_date: shipDate, overtime: String(overtime) })}`,
+      { signal },
+    ),
 };

@@ -16,18 +16,19 @@ interface Props {
   onSelect: (view: PlanView) => void;
 }
 
-/**
- * Four ways the day could go, side by side like columns in a printed report.
- * Each figure is also a tab: choosing one shows that plan on the line below.
- * The chosen figure is underlined; hovering another hints the underline.
- */
-const CELL = [
+/** Borders for a row of figures: 2 across on a phone, 4 on a wide screen. */
+export const FIGURE_CELLS = [
   "pr-4 lg:pr-6",
   "border-l border-hairline pl-4 lg:px-6",
   "border-t border-hairline pr-4 lg:border-t-0 lg:border-l lg:px-6",
   "border-t border-l border-hairline pl-4 lg:border-t-0 lg:pl-6",
 ];
 
+/**
+ * Four ways the day could go, side by side like columns in a printed report.
+ * Each figure is also a tab: choosing one shows that plan on the line below.
+ * The chosen figure is underlined; hovering another hints the underline.
+ */
 export function OutputComparison({ response, absentCount, view, onSelect }: Props) {
   const rows: { key: PlanView; label: string; note: string; value: number }[] = [
     { key: "usual_full_line", label: "Normal day", note: "Everyone in, usual seats", value: response.usual_full_line.output_per_hour },
@@ -57,7 +58,7 @@ export function OutputComparison({ response, absentCount, view, onSelect }: Prop
             type="button"
             aria-pressed={selected}
             onClick={() => onSelect(row.key)}
-            className={`group min-w-0 cursor-pointer py-4 text-left lg:py-5 ${CELL[i]}`}
+            className={`group min-w-0 cursor-pointer py-4 text-left lg:py-5 ${FIGURE_CELLS[i]}`}
           >
             <span className={`block text-[15px] ${selected ? "font-semibold text-ink" : "text-muted"}`}>{row.label}</span>
             <span className="mt-2 flex items-baseline gap-1">

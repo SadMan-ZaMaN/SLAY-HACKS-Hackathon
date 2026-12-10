@@ -839,6 +839,16 @@
           "lost_hour_output": {
             "$ref": "#/components/schemas/Estimate",
             "description": "What a lost hour still makes, as a share of its plan."
+          },
+          "overtime_output": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Overtime Output",
+            "description": "What each overtime hour of the day makes, as a share of a normal hour: the first, then the second (from Pencavel's output-hours curve)."
           }
         },
         "type": "object",

@@ -108,6 +108,12 @@ class Assumptions(BaseModel):
     plan_made_uncertainty: float = Field(description="How unsure the average share is: the standard error, spread / sqrt(days of evidence).")
     lost_hour_rate: Estimate = Field(description="Share of hours lost to power cuts, breakdowns...: the hours marked unusual.")
     lost_hour_output: Estimate = Field(description="What a lost hour still makes, as a share of its plan.")
+    overtime_output: list[float] = Field(
+        default_factory=lambda: list(OVERTIME_OUTPUT),
+        min_length=MAX_OVERTIME_HOURS,
+        max_length=MAX_OVERTIME_HOURS,
+        description="What each overtime hour of the day makes, as a share of a normal hour: the first, then the second (from Pencavel's output-hours curve).",
+    )
 
 
 class Today(BaseModel):
@@ -315,7 +321,7 @@ def expected_kept(a: Assumptions) -> float:
 def expected_per_day(a: Assumptions, overtime: int = 0) -> float:
     """The average full working day with `overtime` hours of overtime, by the assumptions."""
     kept_of_an_hour = 1 - a.lost_hour_rate.value * (1 - a.lost_hour_output.value)  # a lost hour still makes a little
-    hours = (MAX_HOURS + sum(OVERTIME_OUTPUT[:overtime])) * kept_of_an_hour
+    hours = (MAX_HOURS + sum(a.overtime_output[:overtime])) * kept_of_an_hour
     return a.full_line_per_hour * expected_kept(a) * a.plan_made.value * hours
 
 
@@ -364,7 +370,7 @@ def simulate(a: Assumptions, today: Today | None, days: int, runs: int = RUNS, s
     # Each overtime hour gets its own roll of the dice, the same in every what-if: 2 hours of
     # overtime are the 1-hour future plus one more hour, never a luckier or unluckier future.
     extra_lost = lost_extra.random(size=(days, MAX_OVERTIME_HOURS, runs)) < a.lost_hour_rate.value
-    each_hour = np.array(OVERTIME_OUTPUT)[None, :, None]  # the first overtime hour, the second
+    each_hour = np.array(a.overtime_output)[None, :, None]  # the first overtime hour, the second
     overtime = each_hour * an_hour[:, None, :] * np.where(extra_lost, a.lost_hour_output.value, 1.0)
     return Futures(regular, overtime)
 
