@@ -10,25 +10,26 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.data_loader import load_line, load_style
 from app.digit_model import load_digit_model
+from app.forecast import Forecast, forecast, full_line_per_hour, learn_assumptions
 from app.hour_analysis import DayAnalysis, analyse_day
 from app.hour_review import PhotoReview, review_photo
 from app.domain import Line, LinePlan, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
-from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, balance_line
+from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 from app.skill_learning import Learning, LearningSummary, learn
-from app.storage import DayLocked, DayNotStarted, DayRecord, Source, StepCount, Store, default_store
+from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
 
-app = FastAPI(title="LineSathi API", version="0.7.0")
+app = FastAPI(title="LineSathi API", version="0.8.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -74,6 +75,20 @@ class SaveHourRequest(BaseModel):
     unusual: bool = Field(
         default=False, description="Something unusual happened (power cut, breakdown): the numbers are kept, but no speeds are learned from them."
     )
+
+
+class OrderRequest(BaseModel):
+    reference: str = Field(min_length=1, max_length=80, description='How the factory names the order, e.g. "PO 4471, navy polo".')
+    quantity: int = Field(gt=0, le=1_000_000, description="Shirts ordered.")
+    ship_date: date = Field(description="The day the goods leave the factory.")
+    started_on: date = Field(description="The first day whose finished shirts count toward this order, usually today.")
+    made_before: int = Field(default=0, ge=0, description="Shirts already finished before started_on, e.g. before the app was used.")
+
+    @model_validator(mode="after")
+    def ships_after_it_starts(self) -> OrderRequest:
+        if self.ship_date <= self.started_on:
+            raise ValueError("The ship date must be after the day the order starts.")
+        return self
 
 
 def get_store() -> Store:
@@ -336,3 +351,35 @@ def delete_day(day: date, store: StoreDep) -> Response:
     """Forget a day and everything saved for it (used by the demo's reset)."""
     store.delete_day(load_line().id, day)
     return Response(status_code=204)
+
+
+@app.get("/api/order")
+def get_order(store: StoreDep) -> OrderRecord | None:
+    """The order the line is sewing, or null if none has been set."""
+    return store.current_order(load_line().id)
+
+
+@app.put("/api/order")
+def set_order(request: OrderRequest, store: StoreDep) -> OrderRecord:
+    """Set the order the line is sewing. The previous order is kept as history."""
+    return store.set_order(load_line().id, request.reference, request.quantity, request.ship_date, request.started_on, request.made_before)
+
+
+@app.get(
+    "/api/order/forecast",
+    responses={404: {"description": "No order has been set."}, 503: {"description": "The server was too busy to plan the full line. Try again."}},
+)
+def get_forecast(store: StoreDep, day: Annotated[date, Query(description="Today, in the factory's time zone.")]) -> Forecast:
+    """The chance the order ships on time, from 5,000 simulated futures of the line."""
+    style, file_line = load_style(), load_line()
+    order = store.current_order(file_line.id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Set the order first: quantity and ship date.")
+    days = store.all_days(file_line.id)
+    line = learn(style, file_line, days, before=day).line  # the same speeds as today's plans
+    try:
+        full = full_line_per_hour(style, line)
+    except SolverTimedOut as error:
+        raise HTTPException(status_code=503, detail="The server is busy. Try again in a moment.") from error
+    assumptions = learn_assumptions(style, days, day, full, file_line)
+    return forecast(style, order, days, day, assumptions)

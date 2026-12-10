@@ -43,6 +43,13 @@ class BalanceSettings(PlanRules):
     max_moves: int | None = Field(default=None, ge=0, description="Limit on how many workers may change jobs.")
     output_tolerance: float = Field(default=0.01, ge=0, lt=1, description="Output we give up to save moves (0.01 = 1%).")
     time_limit_seconds: float = Field(default=2.0, gt=0, description="Time limit for each of the three rounds.")
+    best_output_only: bool = Field(
+        default=False,
+        description=(
+            "Stop after round 1, the highest output, without looking for fewer moves. For measuring what "
+            "the line can make (scripts/absence_curve.py): status 'optimal' then means the output is proven best."
+        ),
+    )
     keep_unmoved_shares: bool = Field(
         default=False,
         description=(
@@ -62,6 +69,14 @@ class BalanceResult(BaseModel):
 
 class NoFeasiblePlan(Exception):
     """Raised when no arrangement of the present workers can run the line."""
+
+
+class SolverTimedOut(NoFeasiblePlan):
+    """The solver ran out of time before finding any plan. A longer time limit may find one.
+
+    A kind of NoFeasiblePlan, so code that only needs "no plan" can treat both alike;
+    code that measures the line (scripts/absence_curve.py) must tell them apart.
+    """
 
 
 def balance_line(
@@ -174,6 +189,8 @@ def balance_line(
 
     def solve() -> None:
         status = solver.solve(model)
+        if status == cp_model.UNKNOWN:
+            raise SolverTimedOut(f"The solver found no plan within {settings.time_limit_seconds} s")
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             raise NoFeasiblePlan(f"Solver found no plan (status {solver.status_name(status)})")
         statuses.append(status)
@@ -186,18 +203,19 @@ def balance_line(
     solve()
     best_output = solver.value(output)
 
-    # Round 2: the fewest moves that keep output within the tolerance.
-    model.add(output >= math.floor(best_output * (1 - settings.output_tolerance)))
-    model.minimize(total_moves)
-    solve()
+    if not settings.best_output_only:
+        # Round 2: the fewest moves that keep output within the tolerance.
+        model.add(output >= math.floor(best_output * (1 - settings.output_tolerance)))
+        model.minimize(total_moves)
+        solve()
 
-    # Round 3: with that many moves, the highest output again. Ties are broken by
-    # keeping people busy: total_steps is at most 20 per worker (under 1,000 for any
-    # real line), so multiplying output by 1,000 means output always wins and
-    # total_steps only decides between plans with equal output.
-    model.add(total_moves <= solver.value(total_moves))
-    model.maximize(output * 1_000 + total_steps)
-    solve()
+        # Round 3: with that many moves, the highest output again. Ties are broken by
+        # keeping people busy: total_steps is at most 20 per worker (under 1,000 for any
+        # real line), so multiplying output by 1,000 means output always wins and
+        # total_steps only decides between plans with equal output.
+        model.add(total_moves <= solver.value(total_moves))
+        model.maximize(output * 1_000 + total_steps)
+        solve()
 
     # --- Turn the answer back into a plan ---------------------------------------
     allocations: dict[str, dict[int, float]] = {}

@@ -15,7 +15,8 @@
     "ml:export": "cd ml && .venv\\Scripts\\python -m digits.export",
     "sheets:keys": "cd backend && .venv\\Scripts\\python scripts\\make_test_sheets.py",
     "sheets:check": "cd backend && .venv\\Scripts\\python scripts\\evaluate_photos.py",
-    "learning:simulate": "cd backend && .venv\\Scripts\\python scripts\\simulate_learning.py"
+    "learning:simulate": "cd backend && .venv\\Scripts\\python scripts\\simulate_learning.py",
+    "forecast:curve": "cd backend && .venv\\Scripts\\python scripts\\absence_curve.py"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

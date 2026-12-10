@@ -1,4 +1,4 @@
-"""Saves each working day: who was absent, the plan, and the pieces counted each hour.
+"""Saves each working day (who was absent, the plan, the pieces counted each hour) and the order.
 
 The database is SQLite: a whole database in one file (backend/linesathi.db),
 built into Python, with no server to run or pay for. Plans and their metrics are
@@ -11,6 +11,7 @@ Tables (the exact columns are in migrations/*.sql):
     plans   the plan in force from a given hour; the morning plan starts at hour 0
     hours   one row per confirmed hour: where the numbers came from, and when
     counts  pieces each step made in that hour, and what the sheet reader read
+    orders  the order the line is sewing: quantity, ship date, the day it started
 """
 
 from __future__ import annotations
@@ -89,6 +90,17 @@ class DayRecord(BaseModel):
     started_at: datetime
     plans: list[PlanRecord]
     hours: list[HourRecord]
+
+
+class OrderRecord(BaseModel):
+    id: int
+    line_id: str
+    reference: str = Field(description='How the factory names the order, e.g. "PO 4471, navy polo".')
+    quantity: int = Field(description="Shirts ordered.")
+    ship_date: date = Field(description="The day the goods leave the factory.")
+    started_on: date = Field(description="The first day whose finished shirts count toward this order.")
+    made_before: int = Field(description="Shirts finished before started_on, e.g. before the app was used.")
+    created_at: datetime
 
 
 class DayNotStarted(Exception):
@@ -184,6 +196,24 @@ class Store:
         with self._connect() as db:
             dates = [row["day"] for row in db.execute("SELECT day FROM days WHERE line_id = ? ORDER BY day", (line_id,))]
             return [_require_day(db, line_id, date.fromisoformat(d)) for d in dates]
+
+    def set_order(
+        self, line_id: str, reference: str, quantity: int, ship_date: date, started_on: date, made_before: int = 0
+    ) -> OrderRecord:
+        """Makes this the line's current order. The previous one stays in the table as history."""
+        with self._transaction() as db:
+            order_id = db.execute(
+                "INSERT INTO orders (line_id, reference, quantity, ship_date, started_on, made_before, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (line_id, reference, quantity, ship_date.isoformat(), started_on.isoformat(), made_before, _now()),
+            ).lastrowid
+            return OrderRecord.model_validate(dict(db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()))
+
+    def current_order(self, line_id: str) -> OrderRecord | None:
+        """The line's latest order, or None if it has none."""
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM orders WHERE line_id = ? ORDER BY id DESC LIMIT 1", (line_id,)).fetchone()
+            return OrderRecord.model_validate(dict(row)) if row else None
 
     def delete_day(self, line_id: str, day: date) -> bool:
         """Removes a day and everything saved for it. Returns False if there was nothing to remove."""

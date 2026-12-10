@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "paths": {
     "/api/health": {
@@ -578,10 +578,193 @@
           }
         }
       }
+    },
+    "/api/order": {
+      "get": {
+        "summary": "Get Order",
+        "description": "The order the line is sewing, or null if none has been set.",
+        "operationId": "get_order_api_order_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderRecord"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Order Api Order Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Order",
+        "description": "Set the order the line is sewing. The previous order is kept as history.",
+        "operationId": "set_order_api_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/order/forecast": {
+      "get": {
+        "summary": "Get Forecast",
+        "description": "The chance the order ships on time, from 5,000 simulated futures of the line.",
+        "operationId": "get_forecast_api_order_forecast_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forecast"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No order has been set."
+          },
+          "503": {
+            "description": "The server was too busy to plan the full line. Try again."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Assumptions": {
+        "properties": {
+          "full_line_per_hour": {
+            "type": "number",
+            "title": "Full Line Per Hour",
+            "description": "Shirts an hour with everyone in, from the optimizer at the speeds learned so far."
+          },
+          "workers": {
+            "type": "integer",
+            "title": "Workers"
+          },
+          "absence_rate": {
+            "$ref": "#/components/schemas/Estimate",
+            "description": "Chance that any one worker is absent on a given day."
+          },
+          "kept_when_absent": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Kept When Absent",
+            "description": "kept_when_absent[n]: shares of the full line's output the optimizer kept, in measured cases with n people absent."
+          },
+          "absence_measured": {
+            "type": "boolean",
+            "title": "Absence Measured",
+            "description": "False if there's no up-to-date measured curve and each absence is counted as 1/workers of output."
+          },
+          "plan_made": {
+            "$ref": "#/components/schemas/Estimate",
+            "description": "Share of the plan's promise the line really makes in a normal hour."
+          },
+          "plan_made_spread": {
+            "type": "number",
+            "title": "Plan Made Spread",
+            "description": "How much that share varies from day to day (standard deviation)."
+          },
+          "plan_made_uncertainty": {
+            "type": "number",
+            "title": "Plan Made Uncertainty",
+            "description": "How unsure the average share is: the standard error, spread / sqrt(days of evidence)."
+          },
+          "lost_hour_rate": {
+            "$ref": "#/components/schemas/Estimate",
+            "description": "Share of hours lost to power cuts, breakdowns...: the hours marked unusual."
+          },
+          "lost_hour_output": {
+            "$ref": "#/components/schemas/Estimate",
+            "description": "What a lost hour still makes, as a share of its plan."
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_line_per_hour",
+          "workers",
+          "absence_rate",
+          "kept_when_absent",
+          "absence_measured",
+          "plan_made",
+          "plan_made_spread",
+          "plan_made_uncertainty",
+          "lost_hour_rate",
+          "lost_hour_output"
+        ],
+        "title": "Assumptions",
+        "description": "Everything the forecast assumes about the line, so a person can check it."
+      },
       "BalanceResult": {
         "properties": {
           "plan": {
@@ -835,6 +1018,177 @@
           "confidence"
         ],
         "title": "DigitReading"
+      },
+      "Estimate": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "starting_guess": {
+            "type": "number",
+            "title": "Starting Guess"
+          },
+          "evidence": {
+            "type": "number",
+            "title": "Evidence",
+            "description": "How much of the line's own data is behind it, in `unit`."
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "days",
+              "hours"
+            ],
+            "title": "Unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "starting_guess",
+          "evidence",
+          "unit"
+        ],
+        "title": "Estimate"
+      },
+      "FinishDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs",
+            "description": "Simulated futures that finished sewing on this day."
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "runs"
+        ],
+        "title": "FinishDay"
+      },
+      "Forecast": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderRecord"
+          },
+          "made": {
+            "type": "integer",
+            "title": "Made",
+            "description": "Shirts finished so far: made_before plus every saved hour since the order started."
+          },
+          "remaining": {
+            "type": "integer",
+            "title": "Remaining"
+          },
+          "sew_by": {
+            "type": "string",
+            "format": "date",
+            "title": "Sew By",
+            "description": "Sewing must finish by this day to leave the packing days before the ship date."
+          },
+          "packing_days": {
+            "type": "integer",
+            "title": "Packing Days"
+          },
+          "working_days_left": {
+            "type": "number",
+            "title": "Working Days Left",
+            "description": "Working days from now to sew_by. Today counts for the hours not saved yet."
+          },
+          "needed_per_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed Per Day",
+            "description": "Shirts a working day needed to finish by sew_by. null if no time is left."
+          },
+          "expected_per_day": {
+            "type": "number",
+            "title": "Expected Per Day",
+            "description": "What a normal full working day makes on average, by the assumptions."
+          },
+          "chance_on_time": {
+            "type": "number",
+            "title": "Chance On Time",
+            "description": "Share of the simulated futures that finish sewing by sew_by, 0 to 1."
+          },
+          "finish_typical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Typical",
+            "description": "Half the futures finish sewing by this day. null if already done, or later than a year."
+          },
+          "finish_late": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Late",
+            "description": "9 in 10 futures finish sewing by this day: a bad but possible case."
+          },
+          "finish_days": {
+            "items": {
+              "$ref": "#/components/schemas/FinishDay"
+            },
+            "type": "array",
+            "title": "Finish Days",
+            "description": "How many futures finish on each day, from the first such day to the last."
+          },
+          "not_finished": {
+            "type": "integer",
+            "title": "Not Finished",
+            "description": "Futures that don't finish within MAX_WORKING_DAYS working days."
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "assumptions": {
+            "$ref": "#/components/schemas/Assumptions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order",
+          "made",
+          "remaining",
+          "sew_by",
+          "packing_days",
+          "working_days_left",
+          "needed_per_day",
+          "expected_per_day",
+          "chance_on_time",
+          "finish_typical",
+          "finish_late",
+          "finish_days",
+          "not_finished",
+          "runs",
+          "assumptions"
+        ],
+        "title": "Forecast"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1255,6 +1609,107 @@
           "worker_ids"
         ],
         "title": "OperationCapacity"
+      },
+      "OrderRecord": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "line_id": {
+            "type": "string",
+            "title": "Line Id"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "description": "How the factory names the order, e.g. \"PO 4471, navy polo\"."
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity",
+            "description": "Shirts ordered."
+          },
+          "ship_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Ship Date",
+            "description": "The day the goods leave the factory."
+          },
+          "started_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Started On",
+            "description": "The first day whose finished shirts count toward this order."
+          },
+          "made_before": {
+            "type": "integer",
+            "title": "Made Before",
+            "description": "Shirts finished before started_on, e.g. before the app was used."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "line_id",
+          "reference",
+          "quantity",
+          "ship_date",
+          "started_on",
+          "made_before",
+          "created_at"
+        ],
+        "title": "OrderRecord"
+      },
+      "OrderRequest": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference",
+            "description": "How the factory names the order, e.g. \"PO 4471, navy polo\"."
+          },
+          "quantity": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity",
+            "description": "Shirts ordered."
+          },
+          "ship_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Ship Date",
+            "description": "The day the goods leave the factory."
+          },
+          "started_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Started On",
+            "description": "The first day whose finished shirts count toward this order, usually today."
+          },
+          "made_before": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Made Before",
+            "description": "Shirts already finished before started_on, e.g. before the app was used.",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "quantity",
+          "ship_date",
+          "started_on"
+        ],
+        "title": "OrderRequest"
       },
       "PhotoReview": {
         "properties": {

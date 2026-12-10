@@ -246,10 +246,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Order
+         * @description The order the line is sewing, or null if none has been set.
+         */
+        get: operations["get_order_api_order_get"];
+        /**
+         * Set Order
+         * @description Set the order the line is sewing. The previous order is kept as history.
+         */
+        put: operations["set_order_api_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/order/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Forecast
+         * @description The chance the order ships on time, from 5,000 simulated futures of the line.
+         */
+        get: operations["get_forecast_api_order_forecast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Assumptions
+         * @description Everything the forecast assumes about the line, so a person can check it.
+         */
+        Assumptions: {
+            /**
+             * Full Line Per Hour
+             * @description Shirts an hour with everyone in, from the optimizer at the speeds learned so far.
+             */
+            full_line_per_hour: number;
+            /** Workers */
+            workers: number;
+            /** @description Chance that any one worker is absent on a given day. */
+            absence_rate: components["schemas"]["Estimate"];
+            /**
+             * Kept When Absent
+             * @description kept_when_absent[n]: shares of the full line's output the optimizer kept, in measured cases with n people absent.
+             */
+            kept_when_absent: number[][];
+            /**
+             * Absence Measured
+             * @description False if there's no up-to-date measured curve and each absence is counted as 1/workers of output.
+             */
+            absence_measured: boolean;
+            /** @description Share of the plan's promise the line really makes in a normal hour. */
+            plan_made: components["schemas"]["Estimate"];
+            /**
+             * Plan Made Spread
+             * @description How much that share varies from day to day (standard deviation).
+             */
+            plan_made_spread: number;
+            /**
+             * Plan Made Uncertainty
+             * @description How unsure the average share is: the standard error, spread / sqrt(days of evidence).
+             */
+            plan_made_uncertainty: number;
+            /** @description Share of hours lost to power cuts, breakdowns...: the hours marked unusual. */
+            lost_hour_rate: components["schemas"]["Estimate"];
+            /** @description What a lost hour still makes, as a share of its plan. */
+            lost_hour_output: components["schemas"]["Estimate"];
+        };
         /** BalanceResult */
         BalanceResult: {
             plan: components["schemas"]["LinePlan"];
@@ -359,6 +444,98 @@ export interface components {
              * @description 0..1. For an empty box: how sure it is empty.
              */
             confidence: number;
+        };
+        /** Estimate */
+        Estimate: {
+            /** Value */
+            value: number;
+            /** Starting Guess */
+            starting_guess: number;
+            /**
+             * Evidence
+             * @description How much of the line's own data is behind it, in `unit`.
+             */
+            evidence: number;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "days" | "hours";
+        };
+        /** FinishDay */
+        FinishDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Runs
+             * @description Simulated futures that finished sewing on this day.
+             */
+            runs: number;
+        };
+        /** Forecast */
+        Forecast: {
+            order: components["schemas"]["OrderRecord"];
+            /**
+             * Made
+             * @description Shirts finished so far: made_before plus every saved hour since the order started.
+             */
+            made: number;
+            /** Remaining */
+            remaining: number;
+            /**
+             * Sew By
+             * Format: date
+             * @description Sewing must finish by this day to leave the packing days before the ship date.
+             */
+            sew_by: string;
+            /** Packing Days */
+            packing_days: number;
+            /**
+             * Working Days Left
+             * @description Working days from now to sew_by. Today counts for the hours not saved yet.
+             */
+            working_days_left: number;
+            /**
+             * Needed Per Day
+             * @description Shirts a working day needed to finish by sew_by. null if no time is left.
+             */
+            needed_per_day: number | null;
+            /**
+             * Expected Per Day
+             * @description What a normal full working day makes on average, by the assumptions.
+             */
+            expected_per_day: number;
+            /**
+             * Chance On Time
+             * @description Share of the simulated futures that finish sewing by sew_by, 0 to 1.
+             */
+            chance_on_time: number;
+            /**
+             * Finish Typical
+             * @description Half the futures finish sewing by this day. null if already done, or later than a year.
+             */
+            finish_typical: string | null;
+            /**
+             * Finish Late
+             * @description 9 in 10 futures finish sewing by this day: a bad but possible case.
+             */
+            finish_late: string | null;
+            /**
+             * Finish Days
+             * @description How many futures finish on each day, from the first such day to the last.
+             */
+            finish_days: components["schemas"]["FinishDay"][];
+            /**
+             * Not Finished
+             * @description Futures that don't finish within MAX_WORKING_DAYS working days.
+             */
+            not_finished: number;
+            /** Runs */
+            runs: number;
+            assumptions: components["schemas"]["Assumptions"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -587,6 +764,76 @@ export interface components {
             capacity: number;
             /** Worker Ids */
             worker_ids: string[];
+        };
+        /** OrderRecord */
+        OrderRecord: {
+            /** Id */
+            id: number;
+            /** Line Id */
+            line_id: string;
+            /**
+             * Reference
+             * @description How the factory names the order, e.g. "PO 4471, navy polo".
+             */
+            reference: string;
+            /**
+             * Quantity
+             * @description Shirts ordered.
+             */
+            quantity: number;
+            /**
+             * Ship Date
+             * Format: date
+             * @description The day the goods leave the factory.
+             */
+            ship_date: string;
+            /**
+             * Started On
+             * Format: date
+             * @description The first day whose finished shirts count toward this order.
+             */
+            started_on: string;
+            /**
+             * Made Before
+             * @description Shirts finished before started_on, e.g. before the app was used.
+             */
+            made_before: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** OrderRequest */
+        OrderRequest: {
+            /**
+             * Reference
+             * @description How the factory names the order, e.g. "PO 4471, navy polo".
+             */
+            reference: string;
+            /**
+             * Quantity
+             * @description Shirts ordered.
+             */
+            quantity: number;
+            /**
+             * Ship Date
+             * Format: date
+             * @description The day the goods leave the factory.
+             */
+            ship_date: string;
+            /**
+             * Started On
+             * Format: date
+             * @description The first day whose finished shirts count toward this order, usually today.
+             */
+            started_on: string;
+            /**
+             * Made Before
+             * @description Shirts already finished before started_on, e.g. before the app was used.
+             * @default 0
+             */
+            made_before: number;
         };
         /** PhotoReview */
         PhotoReview: {
@@ -1326,6 +1573,105 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_order_api_order_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderRecord"] | null;
+                };
+            };
+        };
+    };
+    set_order_api_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_forecast_api_order_forecast_get: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Forecast"];
+                };
+            };
+            /** @description No order has been set. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The server was too busy to plan the full line. Try again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

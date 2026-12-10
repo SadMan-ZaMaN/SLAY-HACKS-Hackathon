@@ -1,0 +1,11 @@
+{
+  "note": "Days the line doesn't work, besides every Friday. Dec 2026 from the government's 2026 list of public holidays (reported by The Daily Star). 2027: the fixed-date national days only. Eid and other holidays that depend on the moon are added when they are announced; factories often close for several days at Eid.",
+  "holidays": [
+    { "date": "2026-12-16", "name": "Victory Day" },
+    { "date": "2026-12-25", "name": "Christmas Day" },
+    { "date": "2027-02-21", "name": "International Mother Language Day" },
+    { "date": "2027-03-26", "name": "Independence Day" },
+    { "date": "2027-04-14", "name": "Bengali New Year" },
+    { "date": "2027-05-01", "name": "May Day" }
+  ]
+}
