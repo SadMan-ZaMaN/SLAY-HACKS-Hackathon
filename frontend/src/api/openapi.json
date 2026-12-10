@@ -838,7 +838,7 @@
           },
           "lost_hour_output": {
             "$ref": "#/components/schemas/Estimate",
-            "description": "What a lost hour still makes, as a share of its plan."
+            "description": "What a lost hour still makes, as a share of a normal hour."
           },
           "overtime_output": {
             "items": {

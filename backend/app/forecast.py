@@ -80,7 +80,14 @@ PROMISE_PERCENT = 90  # promise what 9 in 10 futures manage
 
 # Starting guesses, each worth a few days (or hours) of the line's own data.
 ABSENCE_GUESS, ABSENCE_GUESS_DAYS = 0.06, 10.0  # factory studies in Bangladesh report about 4-9% absent
-PLAN_MADE_GUESS, PLAN_MADE_SPREAD_GUESS, PLAN_MADE_GUESS_DAYS = 0.85, 0.08, 3.0
+# The plan-made guess is worth 1.5 days, so with no saved days the forecast is as unsure of a line's
+# average as lines really differ: 0.08 / sqrt(1.5) = 0.065, against about 0.07 for lines spread evenly
+# over 0.73-0.97. At 3 days it claimed 0.046, and the calibration check (npm run forecast:calibrate)
+# found its chances too sure: of the orders it called 95%, 84% shipped on time.
+PLAN_MADE_GUESS, PLAN_MADE_GUESS_DAYS = 0.85, 1.5
+# The day-to-day spread is worth more: lines differ less in it (about 0.04-0.12), and learned from a
+# few days it's noisy. At 1.5 days, 5 calm-looking days made the forecast too sure.
+PLAN_MADE_SPREAD_GUESS, PLAN_MADE_SPREAD_GUESS_DAYS = 0.08, 10.0
 LOST_HOUR_GUESS, LOST_HOUR_GUESS_HOURS = 0.03, 40.0
 LOST_HOUR_OUTPUT_GUESS, LOST_HOUR_OUTPUT_GUESS_HOURS = 0.5, 4.0
 PLAN_MADE_LIMITS = (0.2, 1.3)  # no simulated day makes less than 20% or more than 130% of its plan
@@ -107,7 +114,7 @@ class Assumptions(BaseModel):
     plan_made_spread: float = Field(description="How much that share varies from day to day (standard deviation).")
     plan_made_uncertainty: float = Field(description="How unsure the average share is: the standard error, spread / sqrt(days of evidence).")
     lost_hour_rate: Estimate = Field(description="Share of hours lost to power cuts, breakdowns...: the hours marked unusual.")
-    lost_hour_output: Estimate = Field(description="What a lost hour still makes, as a share of its plan.")
+    lost_hour_output: Estimate = Field(description="What a lost hour still makes, as a share of a normal hour.")
     overtime_output: list[float] = Field(
         default_factory=lambda: list(OVERTIME_OUTPUT),
         min_length=MAX_OVERTIME_HOURS,
@@ -245,7 +252,7 @@ def learn_assumptions(
 
     plan_made = blend(PLAN_MADE_GUESS, PLAN_MADE_GUESS_DAYS, made_shares, day_weights)
     # The spread blends the same way, as an average of squared distances from the mean (a variance).
-    variance = blend(PLAN_MADE_SPREAD_GUESS**2, PLAN_MADE_GUESS_DAYS, [(s - plan_made) ** 2 for s in made_shares], day_weights)
+    variance = blend(PLAN_MADE_SPREAD_GUESS**2, PLAN_MADE_SPREAD_GUESS_DAYS, [(s - plan_made) ** 2 for s in made_shares], day_weights)
     ones = lambda values: [1.0] * len(values)  # noqa: E731 - each day or hour counts once
 
     return Assumptions(
@@ -269,7 +276,10 @@ def learn_assumptions(
             unit="hours",
         ),
         lost_hour_output=Estimate(
-            value=blend(LOST_HOUR_OUTPUT_GUESS, LOST_HOUR_OUTPUT_GUESS_HOURS, lost_shares, ones(lost_shares)),
+            # A lost hour's share of its plan, divided by the share a normal hour makes: what it makes
+            # compared with a normal hour, which is how simulate() uses it. Without the division, a line
+            # that makes 80% of its plan would have that 80% counted twice in every lost hour.
+            value=blend(LOST_HOUR_OUTPUT_GUESS, LOST_HOUR_OUTPUT_GUESS_HOURS, [s / plan_made for s in lost_shares], ones(lost_shares)),
             starting_guess=LOST_HOUR_OUTPUT_GUESS,
             evidence=len(lost_shares),
             unit="hours",

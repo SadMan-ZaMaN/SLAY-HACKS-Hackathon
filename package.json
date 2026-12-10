@@ -16,7 +16,8 @@
     "sheets:keys": "cd backend && .venv\\Scripts\\python scripts\\make_test_sheets.py",
     "sheets:check": "cd backend && .venv\\Scripts\\python scripts\\evaluate_photos.py",
     "learning:simulate": "cd backend && .venv\\Scripts\\python scripts\\simulate_learning.py",
-    "forecast:curve": "cd backend && .venv\\Scripts\\python scripts\\absence_curve.py"
+    "forecast:curve": "cd backend && .venv\\Scripts\\python scripts\\absence_curve.py",
+    "forecast:calibrate": "cd backend && .venv\\Scripts\\python scripts\\calibration.py"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

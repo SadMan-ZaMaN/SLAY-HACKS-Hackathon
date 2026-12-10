@@ -36,7 +36,7 @@ export function AssumptionsList({ assumptions: a }: { assumptions: Assumptions }
     {
       label: "Hours lost",
       value: percent(a.lost_hour_rate.value),
-      note: `To power cuts and breakdowns: the hours marked unusual. A lost hour still makes about ${percent(a.lost_hour_output.value)} of its plan. ${source(a.lost_hour_rate)}`,
+      note: `To power cuts and breakdowns: the hours marked unusual. A lost hour still makes about ${percent(a.lost_hour_output.value)} of a normal hour. ${source(a.lost_hour_rate)}`,
     },
     {
       label: "An overtime hour makes",

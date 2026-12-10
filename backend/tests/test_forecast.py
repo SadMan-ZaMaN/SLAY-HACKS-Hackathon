@@ -12,6 +12,7 @@ from app.forecast import (
     LOST_HOUR_GUESS,
     OVERTIME_OUTPUT,
     PLAN_MADE_GUESS,
+    PLAN_MADE_GUESS_DAYS,
     Assumptions,
     Estimate,
     Today,
@@ -128,7 +129,7 @@ def test_habits_are_learned_from_saved_days(store):
     assert a.absence_rate.value == pytest.approx(blend(ABSENCE_GUESS, 10, [4 / 43] * 8, [1] * 8))
     assert a.absence_rate.evidence == 8
     # 6 days with 8 normal hours, 2 with 7: finished / promised = 0.69 in every normal hour
-    assert a.plan_made.value == pytest.approx(blend(PLAN_MADE_GUESS, 3, [seventy_percent / target] * 8, [1] * 6 + [7 / 8] * 2))
+    assert a.plan_made.value == pytest.approx(blend(PLAN_MADE_GUESS, PLAN_MADE_GUESS_DAYS, [seventy_percent / target] * 8, [1] * 6 + [7 / 8] * 2))
     assert a.lost_hour_rate.value == pytest.approx((40 * LOST_HOUR_GUESS + 2) / (40 + 64))
 
 
@@ -138,6 +139,15 @@ def test_more_saved_days_make_the_average_more_certain(store):
         work_day(store, date(2026, 12, 1 + i), [90] * 8)
     after = learn_assumptions(load_style(), store.all_days("line-a"), MONDAY, 160.0, load_line()).plan_made_uncertainty
     assert after < before / 2
+
+
+def test_a_few_calm_days_dont_make_the_forecast_sure(store):
+    # 5 days of exactly the same output: no day-to-day spread at all. 5 days are too few to believe
+    # that, so the spread stays mostly the starting guess (0.08). Worth 1.5 days, it would fall to 0.04.
+    for i in range(5):
+        work_day(store, date(2026, 12, 1 + i), [90] * 8)
+    a = learn_assumptions(load_style(), store.all_days("line-a"), MONDAY, 160.0, load_line())
+    assert a.plan_made_spread > 0.06
 
 
 # --- The futures ---

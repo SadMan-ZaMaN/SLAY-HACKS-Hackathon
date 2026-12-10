@@ -354,7 +354,7 @@ export interface components {
             plan_made_uncertainty: number;
             /** @description Share of hours lost to power cuts, breakdowns...: the hours marked unusual. */
             lost_hour_rate: components["schemas"]["Estimate"];
-            /** @description What a lost hour still makes, as a share of its plan. */
+            /** @description What a lost hour still makes, as a share of a normal hour. */
             lost_hour_output: components["schemas"]["Estimate"];
             /**
              * Overtime Output
