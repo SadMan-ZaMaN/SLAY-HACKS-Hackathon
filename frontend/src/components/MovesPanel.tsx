@@ -10,14 +10,26 @@ interface Props {
   unlimitedMoves: number | null;
   maxMoves: number | null;
   onMaxMovesChange: (value: number | null) => void;
+  /** People the supervisor refused to move, in the order they were kept. */
+  kept: string[];
+  workerName: (id: string) => string;
+  /** A person's usual jobs in words, e.g. "Placket rolling". */
+  usualJob: (id: string) => string;
+  onKeep: (workerId: string) => void;
+  onLetMove: (workerId: string) => void;
   loading: boolean;
 }
+
+const TEXT_BUTTON = "cursor-pointer text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current";
 
 /**
  * What the supervisor tells each person, numbered in walking order so the
  * supervisor can walk the line once, from the first step to the last.
+ * Any move can be refused ("Don't move"): the plan is made again around that
+ * person, and they're listed as kept in place until the supervisor undoes it.
  */
-export function MovesPanel({ moves, style, unlimitedMoves, maxMoves, onMaxMovesChange, loading }: Props) {
+export function MovesPanel(props: Props) {
+  const { moves, style, unlimitedMoves, maxMoves, onMaxMovesChange, kept, workerName, usualJob, onKeep, onLetMove, loading } = props;
   const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? `Step ${id}`;
   const instructions = instructionsInWalkingOrder(moves);
 
@@ -45,12 +57,19 @@ export function MovesPanel({ moves, style, unlimitedMoves, maxMoves, onMaxMovesC
                 {i + 1}
               </span>
               <div className="min-w-0">
-                <p className="flex flex-wrap items-baseline gap-x-2.5">
-                  <span className="font-semibold">{m.workerName}</span>
-                  <span className="text-[13px] text-muted">
-                    {m.usualJobs.length > 0 ? `usually ${m.usualJobs.map(opName).join(" and ")}` : "spare today"}
-                  </span>
-                </p>
+                <div className="flex items-baseline justify-between gap-4">
+                  <p className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+                    <span className="font-semibold">{m.workerName}</span>
+                    <span className="text-[13px] text-muted">
+                      {m.usualJobs.length > 0 ? `usually ${m.usualJobs.map(opName).join(" and ")}` : "spare today"}
+                    </span>
+                  </p>
+                  {m.usualJobs.length > 0 && (
+                    <button type="button" onClick={() => onKeep(m.workerId)} className={`shrink-0 ${TEXT_BUTTON}`} aria-label={`Don't move ${m.workerName}`}>
+                      Don't move
+                    </button>
+                  )}
+                </div>
                 <ul className="mt-1.5 space-y-0.5">
                   {m.jobs.map((job) => (
                     <li key={job.operationId} className={`flex items-baseline justify-between gap-4 text-[15px] ${job.isNew ? "" : "text-muted"}`}>
@@ -66,6 +85,26 @@ export function MovesPanel({ moves, style, unlimitedMoves, maxMoves, onMaxMovesC
             </li>
           ))}
         </ol>
+      )}
+
+      {kept.length > 0 && (
+        <div className="mt-6">
+          <p className="label-mono text-muted">Kept in place</p>
+          <p className="mt-1 text-[13px] text-muted">Your choice. The plan works around them, and no change today will move them.</p>
+          <ul className="mt-2">
+            {kept.map((id) => (
+              <li key={id} className="flex items-baseline justify-between gap-4 border-b border-hairline py-3">
+                <p className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+                  <span className="font-semibold">{workerName(id)}</span>
+                  <span className="text-[13px] text-muted">{usualJob(id)}</span>
+                </p>
+                <button type="button" onClick={() => onLetMove(id)} className={`shrink-0 ${TEXT_BUTTON}`} aria-label={`Let ${workerName(id)} move again`}>
+                  Undo
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

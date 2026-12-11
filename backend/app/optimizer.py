@@ -50,6 +50,13 @@ class BalanceSettings(PlanRules):
             "the line can make (scripts/absence_curve.py): status 'optimal' then means the output is proven best."
         ),
     )
+    keep: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Workers the supervisor won't move: each keeps the jobs they have in the base plan, and the plan works "
+            "around them. Their shares of those jobs may still change, unless keep_unmoved_shares. Absent ones are ignored."
+        ),
+    )
     keep_unmoved_shares: bool = Field(
         default=False,
         description=(
@@ -171,6 +178,9 @@ def balance_line(
             model.add_implication(~u, moved[w.id])
         if dropped_untrained:
             model.add(moved[w.id] == 1)
+    for wid in settings.keep:
+        if wid in moved:  # absent people aren't on the line to keep
+            model.add(moved[wid] == 0)  # the supervisor's override: the plan works around this person
     if settings.keep_unmoved_shares:
         # Unless a worker counts as moved, every share stays exactly as in the base plan.
         for (wid, op_id), s in steps.items():

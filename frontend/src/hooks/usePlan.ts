@@ -11,7 +11,7 @@ export interface PlanResult {
 const WAIT_MS = 350;
 
 /**
- * Asks the backend for a plan whenever the absences or the move limit change.
+ * Asks the backend for a plan whenever the absences, the people kept in place or the move limit change.
  *
  * Two details make it feel calm instead of jumpy:
  * - it waits 350 ms after the last change, so tapping three names sends one request, not three;
@@ -22,11 +22,11 @@ const WAIT_MS = 350;
  * it shows the plan saved for that day instead of solving again: the solver can
  * find several equally good seatings, and people are already sitting in the saved one.
  */
-export function usePlan(absent: string[], maxMoves: number | null, enabled: boolean, day: string, saved = false) {
+export function usePlan(absent: string[], keep: string[], maxMoves: number | null, enabled: boolean, day: string, saved = false) {
   const [result, setResult] = useState<PlanResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
-  const key = JSON.stringify([absent, maxMoves, day, saved]);
+  const key = JSON.stringify([absent, keep, maxMoves, day, saved]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -34,7 +34,7 @@ export function usePlan(absent: string[], maxMoves: number | null, enabled: bool
     setLoading(true);
 
     const timer = window.setTimeout(() => {
-      const request = saved ? api.savedPlan(day, controller.signal) : api.plan({ absent, max_moves: maxMoves, day }, controller.signal);
+      const request = saved ? api.savedPlan(day, controller.signal) : api.plan({ absent, keep, max_moves: maxMoves, day }, controller.signal);
       request
         .then((response) => {
           setResult({ response, maxMoves });

@@ -31,7 +31,7 @@ from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
 from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.10.0")
+app = FastAPI(title="LineSathi API", version="0.11.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -45,6 +45,9 @@ class LineOverview(BaseModel):
 class PlanRequest(BaseModel):
     absent: list[str] = Field(default_factory=list, description="Ids of workers who are absent today.")
     max_moves: int | None = Field(default=None, ge=0, description="Most workers the supervisor is willing to move.")
+    keep: list[str] = Field(
+        default_factory=list, description="Workers the supervisor won't move today: each keeps their usual jobs, and the plan works around them."
+    )
     day: date | None = Field(
         default=None, description="The day being planned. Speeds are learned from the days saved before it; leave out to use every saved day."
     )
@@ -64,6 +67,7 @@ class SheetRequest(BaseModel):
 class StartDayRequest(BaseModel):
     absent: list[str] = Field(default_factory=list, description="Ids of workers who are absent today.")
     max_moves: int | None = Field(default=None, ge=0, description="The move limit the plan was made with, so the screen can show the same choice again.")
+    kept: list[str] = Field(default_factory=list, description="Workers the supervisor kept in place. The plan must not move them.")
     plan: LinePlan = Field(description="The plan the supervisor chose for the morning.")
 
 
@@ -123,12 +127,24 @@ HourIndex = Annotated[int, Path(ge=0, lt=MAX_HOURS, description="0 = the first w
 ChangeHour = Annotated[int, Path(ge=1, lt=MAX_HOURS, description="The first hour the new plan applies to. Hour 0 is the morning plan.")]
 
 
+class WithoutKeeping(BaseModel):
+    """The best plan with the same move limit if nobody were kept in place: what the supervisor's choice costs."""
+
+    output_per_hour: float
+    moves: int
+
+
 class PlanResponse(BaseModel):
     usual_full_line: PlanMetrics = Field(description="Usual seating with everyone present.")
     usual_after_absence: PlanMetrics = Field(description="Usual seating with the absent workers gone and nobody moved.")
     quick_fix: PlanOption = Field(description="The supervisor's rule of thumb, for comparison.")
     optimized: BalanceResult
     learning: LearningSummary = Field(description="What the speeds behind these numbers were learned from.")
+    kept: list[str] = Field(default_factory=list, description="Workers kept in place at the supervisor's request (present ones only).")
+    if_nobody_kept: WithoutKeeping | None = Field(
+        default=None,
+        description="The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept.",
+    )
 
 
 @app.get("/api/health")
@@ -159,20 +175,36 @@ def make_plan(request: PlanRequest, store: StoreDep) -> PlanResponse:
     line = learning.line
     absent = set(request.absent)
 
-    unknown = absent - {w.id for w in line.workers}
+    unknown = (absent | set(request.keep)) - {w.id for w in line.workers}
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unknown worker ids: {', '.join(sorted(unknown))}")
+    keep = set(request.keep) - absent  # someone marked absent isn't on the line to keep
 
     try:
-        optimized = balance_line(style, line, absent, settings=BalanceSettings(max_moves=request.max_moves))
+        optimized = balance_line(style, line, absent, settings=BalanceSettings(max_moves=request.max_moves, keep=sorted(keep)))
     except NoFeasiblePlan as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return compare_plans(style, line, absent, optimized, learning.summary)
+    return compare_plans(style, line, absent, optimized, learning.summary, keep, request.max_moves)
 
 
-def compare_plans(style: Style, line: Line, absent: set[str], optimized: BalanceResult, learning: LearningSummary) -> PlanResponse:
-    """The chosen plan next to the usual seating and the quick fix, for the same absences and speeds."""
-    quick_plan = supervisor_quick_fix(style, line, absent)
+def compare_plans(
+    style: Style,
+    line: Line,
+    absent: set[str],
+    optimized: BalanceResult,
+    learning: LearningSummary,
+    keep: set[str],
+    max_moves: int | None,
+) -> PlanResponse:
+    """The chosen plan next to the usual seating and the quick fix, for the same absences, speeds and people kept in place."""
+    quick_plan = supervisor_quick_fix(style, line, absent, keep=frozenset(keep))
+    if_nobody_kept = None
+    if keep:  # what the supervisor's choice costs: the same question with nobody kept
+        try:
+            free = balance_line(style, line, absent, settings=BalanceSettings(max_moves=max_moves))
+            if_nobody_kept = WithoutKeeping(output_per_hour=free.metrics.output_per_hour, moves=len(free.moves))
+        except NoFeasiblePlan:
+            pass  # the cost just isn't shown
     return PlanResponse(
         usual_full_line=evaluate_plan(style, line, line.standard_plan),
         usual_after_absence=evaluate_plan(style, line, without_workers(line.standard_plan, absent)),
@@ -183,6 +215,8 @@ def compare_plans(style: Style, line: Line, absent: set[str], optimized: Balance
         ),
         optimized=optimized,
         learning=learning,
+        kept=sorted(keep),
+        if_nobody_kept=if_nobody_kept,
     )
 
 
@@ -286,18 +320,24 @@ def get_day_plan(day: date, store: StoreDep) -> PlanResponse:
         status="saved",
         solve_seconds=0,
     )
-    return compare_plans(style, line, absent, saved, learning.summary)
+    return compare_plans(style, line, absent, saved, learning.summary, set(record.kept), record.max_moves)
 
 
-def checked_metrics(style: Style, line: Line, plan: LinePlan, absent: set[str]) -> PlanMetrics:
-    """What the plan promises, after refusing a plan that can't be worked to (422)."""
-    unknown = absent - {w.id for w in line.workers}
+def checked_metrics(style: Style, line: Line, plan: LinePlan, absent: set[str], kept: set[str] = frozenset()) -> PlanMetrics:
+    """What the plan promises, after refusing a plan that can't be worked to, or that moves someone the supervisor kept (422)."""
+    unknown = (absent | kept) - {w.id for w in line.workers}
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unknown worker ids: {', '.join(sorted(unknown))}")
-    working_while_absent = sorted(absent & set(plan.allocations))
+    names = lambda ids: ", ".join(line.worker(w).name for w in sorted(ids))  # noqa: E731
+    working_while_absent = absent & set(plan.allocations)
     if working_while_absent:
-        names = ", ".join(line.worker(w).name for w in working_while_absent)
-        raise HTTPException(status_code=422, detail=f"Marked absent but given jobs in the plan: {names}")
+        raise HTTPException(status_code=422, detail=f"Marked absent but given jobs in the plan: {names(working_while_absent)}")
+    if absent & kept:
+        raise HTTPException(status_code=422, detail=f"Marked absent and kept in place: {names(absent & kept)}")
+    usual = line.standard_plan.allocations
+    moved_anyway = {w for w in kept if set(plan.allocations.get(w, {})) != set(usual.get(w, {}))}
+    if moved_anyway:
+        raise HTTPException(status_code=422, detail=f"The plan moves {names(moved_anyway)}, kept in place by the supervisor.")
     problems = validate_plan(style, line, plan)
     if problems:
         raise HTTPException(status_code=422, detail=f"The plan breaks the line's rules: {'; '.join(problems[:3])}")
@@ -315,9 +355,10 @@ def start_day(day: date, request: StartDayRequest, store: StoreDep) -> DayRecord
     style, line = load_style(), load_line()
     absent = set(request.absent)
     # What the plan promises at the speeds learned before today, the same speeds /api/plan planned with.
-    metrics = checked_metrics(style, learned(store, style, line, day).line, request.plan, absent)
+    kept = set(request.kept)
+    metrics = checked_metrics(style, learned(store, style, line, day).line, request.plan, absent, kept)
     try:
-        return store.start_day(line.id, day, sorted(absent), request.max_moves, request.plan, metrics)
+        return store.start_day(line.id, day, sorted(absent), request.max_moves, request.plan, metrics, sorted(kept))
     except DayLocked as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
@@ -329,7 +370,7 @@ def change_plan(day: date, from_hour: ChangeHour, request: ChangePlanRequest, st
     record = store.get_day(line.id, day)
     if record is None:
         raise HTTPException(status_code=409, detail="This day hasn't been started. Save the morning plan first.")
-    metrics = checked_metrics(style, learned(store, style, line, day).line, request.plan, set(record.absent))
+    metrics = checked_metrics(style, learned(store, style, line, day).line, request.plan, set(record.absent), set(record.kept))
     try:
         return store.change_plan(line.id, day, from_hour, request.plan, metrics)
     except DayLocked as error:

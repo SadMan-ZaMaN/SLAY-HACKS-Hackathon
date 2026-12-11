@@ -1,4 +1,5 @@
-"""Safeguards: the overtime the line worked, against the Labour Act's limits (see safeguards.py)."""
+"""Safeguards: the overtime the line worked, against the Labour Act's limits (see safeguards.py),
+and the supervisor's override: keeping a person where they are."""
 
 from datetime import date, timedelta
 
@@ -6,10 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.data_loader import load_line, load_style
-from app.line_math import evaluate_plan
+from app.hour_analysis import analyse_day
+from app.line_math import evaluate_plan, list_moves, validate_plan
 from app.main import app
+from app.optimizer import BalanceSettings, balance_line
+from app.quick_fix import supervisor_quick_fix
 from app.safeguards import WEEKLY_OVERTIME_LIMIT, YEARLY_OVERTIME_LIMIT, overtime_year
 from app.storage import DayNotStarted
+from test_hour_analysis import hour_of_work, planned_bottleneck
 
 client = TestClient(app)
 TODAY = date(2026, 12, 14)  # a Monday
@@ -123,3 +128,106 @@ def test_api_refuses_overtime_that_cant_be_right(body):
 
 def test_api_overtime_before_the_day_is_started_is_a_conflict():
     assert client.put("/api/days/2026-12-14/overtime", json={"hours": 2, "finished": 260}).status_code == 409
+
+
+# --- The supervisor's override: keep a person where they are ---
+
+ABSENT = {"W08", "W17", "W32"}  # the morning screen's sample: three people out
+
+
+def test_a_kept_worker_keeps_their_usual_jobs_and_the_plan_works_around_them():
+    style, line = load_style(), load_line()
+    free = balance_line(style, line, ABSENT)
+    first = free.moves[0].worker_id
+
+    kept = balance_line(style, line, ABSENT, settings=BalanceSettings(keep=[first]))
+    assert first not in {m.worker_id for m in kept.moves}
+    assert set(kept.plan.allocations[first]) == set(line.standard_plan.allocations[first])
+    assert validate_plan(style, line, kept.plan) == []
+    assert kept.metrics.output_per_hour <= free.metrics.output_per_hour / 0.99 + 0.01  # never better than free, beyond the 1% tolerance
+
+
+def test_keeping_everyone_who_could_cover_stops_the_line_and_the_plan_says_so():
+    # On the sample morning, only the 7 people the plan moves can cover the absent people's jobs.
+    style, line = load_style(), load_line()
+    movers = [m.worker_id for m in balance_line(style, line, ABSENT).moves]
+    kept = balance_line(style, line, ABSENT, settings=BalanceSettings(keep=movers))
+    assert not set(movers) & {m.worker_id for m in kept.moves}
+    assert kept.metrics.output_per_hour == 0  # the screen asks to let someone move; Start the day refuses it
+
+
+def test_keeping_someone_absent_changes_nothing():
+    style, line = load_style(), load_line()
+    assert balance_line(style, line, ABSENT, settings=BalanceSettings(keep=["W08"])).plan.allocations.get("W08") is None
+
+
+def test_the_quick_fix_never_picks_a_kept_worker():
+    style, line = load_style(), load_line()
+    movers = [m.worker_id for m in list_moves(line, line.standard_plan, supervisor_quick_fix(style, line, ABSENT), ABSENT)]
+    again = supervisor_quick_fix(style, line, ABSENT, keep=frozenset(movers[:1]))
+    assert movers[0] not in [m.worker_id for m in list_moves(line, line.standard_plan, again, ABSENT)]
+
+
+def test_the_hourly_suggestion_never_moves_a_kept_worker(store):
+    style, line = load_style(), load_line()
+    usual = evaluate_plan(style, line, line.standard_plan)
+    slow_hour = hour_of_work(slow={planned_bottleneck(): 0.7})
+
+    store.start_day(line.id, date(2026, 12, 9), [], None, line.standard_plan, usual)
+    free = analyse_day(style, line, store.save_hour(line.id, date(2026, 12, 9), 0, "typed", slow_hour)).suggestion
+    assert free is not None
+    mover = free.move.worker_id
+
+    store.start_day(line.id, date(2026, 12, 10), [], None, line.standard_plan, usual, kept=[mover])
+    kept = analyse_day(style, line, store.save_hour(line.id, date(2026, 12, 10), 0, "typed", slow_hour)).suggestion
+    assert kept is None or kept.move.worker_id != mover
+
+
+def test_api_plan_keeps_a_worker_and_says_what_it_costs():
+    free = client.post("/api/plan", json={"absent": sorted(ABSENT)}).json()
+    assert (free["kept"], free["if_nobody_kept"]) == ([], None)
+    first = free["optimized"]["moves"][0]["worker_id"]
+
+    kept = client.post("/api/plan", json={"absent": sorted(ABSENT), "keep": [first]}).json()
+    assert kept["kept"] == [first]
+    assert first not in [m["worker_id"] for m in kept["optimized"]["moves"]]
+    cost = kept["if_nobody_kept"]
+    assert cost["output_per_hour"] == pytest.approx(free["optimized"]["metrics"]["output_per_hour"], rel=0.02)
+    assert cost["moves"] == len(free["optimized"]["moves"])
+
+
+def test_api_a_started_day_records_who_was_kept():
+    first = client.post("/api/plan", json={"absent": sorted(ABSENT)}).json()["optimized"]["moves"][0]["worker_id"]
+    plan = client.post("/api/plan", json={"absent": sorted(ABSENT), "keep": [first]}).json()["optimized"]["plan"]
+    started = client.put("/api/days/2026-12-14", json={"absent": sorted(ABSENT), "kept": [first], "plan": plan})
+    assert started.status_code == 200
+    assert started.json()["kept"] == [first]
+    assert client.get("/api/days/2026-12-14/plan").json()["kept"] == [first]
+
+
+def test_api_refuses_a_plan_that_moves_a_kept_worker():
+    free = client.post("/api/plan", json={"absent": sorted(ABSENT)}).json()["optimized"]
+    first = free["moves"][0]["worker_id"]
+    response = client.put("/api/days/2026-12-14", json={"absent": sorted(ABSENT), "kept": [first], "plan": free["plan"]})
+    assert response.status_code == 422
+    assert "kept in place" in response.json()["detail"]
+
+
+def test_api_refuses_someone_both_absent_and_kept():
+    plan = load_line().standard_plan.model_dump(mode="json")
+    plan["allocations"].pop("W08")
+    response = client.put("/api/days/2026-12-14", json={"absent": ["W08"], "kept": ["W08"], "plan": plan})
+    assert response.status_code == 422
+    assert "absent and kept" in response.json()["detail"]
+
+
+def test_api_a_change_during_the_day_cant_move_a_kept_worker():
+    line = load_line()
+    client.put("/api/days/2026-12-14", json={"absent": [], "kept": ["W01"], "plan": plan_json()})
+    plan = plan_json()
+    usual = set(line.standard_plan.allocations["W01"])
+    other = next(op for w, jobs in line.standard_plan.allocations.items() for op in jobs if op not in usual)
+    plan["allocations"]["W01"] = {str(other): 1.0}
+    response = client.put("/api/days/2026-12-14/plans/1", json={"plan": plan})
+    assert response.status_code == 422
+    assert "kept in place" in response.json()["detail"]

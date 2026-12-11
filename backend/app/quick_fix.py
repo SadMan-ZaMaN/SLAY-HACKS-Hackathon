@@ -3,7 +3,7 @@
 When someone is absent, fill their job with the best-trained person who can be
 spared and move them over completely. If nobody can be spared, the
 best-trained person splits their time 50/50. There's no balancing of the rest
-of the line.
+of the line. Anyone the supervisor keeps in place is never picked.
 
 It follows the same rules as every other plan (PlanRules), so the comparison
 with the optimizer is fair: it can't, for example, send someone to two jobs at
@@ -22,6 +22,7 @@ def supervisor_quick_fix(
     absent: set[str],
     base_plan: LinePlan | None = None,
     rules: PlanRules = PlanRules(),
+    keep: frozenset[str] = frozenset(),
 ) -> LinePlan:
     base = base_plan or line.standard_plan
     plan = {w: dict(tasks) for w, tasks in base.allocations.items() if w not in absent}
@@ -41,7 +42,7 @@ def supervisor_quick_fix(
             if people_on(op_id) > 0:
                 continue  # someone else already does this job
             trained = sorted(
-                (w for w in line.workers if w.id in plan and w.skills.get(op_id, 0) > 0),
+                (w for w in line.workers if w.id in plan and w.id not in keep and w.skills.get(op_id, 0) > 0),
                 key=lambda w: -w.skills[op_id],
             )
             # Options in the order a supervisor would try them.

@@ -7,7 +7,7 @@ of their own, because the hourly analysis and skill learning look them up one
 step at a time.
 
 Tables (the exact columns are in migrations/*.sql):
-    days    one row per line per date: who was absent, when the day started, the overtime worked
+    days    one row per line per date: who was absent, who was kept in place, when the day started, the overtime worked
     plans   the plan in force from a given hour; the morning plan starts at hour 0
     hours   one row per confirmed hour: where the numbers came from, and when
     counts  pieces each step made in that hour, and what the sheet reader read
@@ -86,6 +86,7 @@ class DayRecord(BaseModel):
     day: date
     line_id: str
     absent: list[str]
+    kept: list[str] = Field(default_factory=list, description="Workers the supervisor kept in place: no plan that day moves them.")
     max_moves: int | None = Field(description="The move limit the morning plan was made with (None = no limit).")
     started_at: datetime
     plans: list[PlanRecord]
@@ -127,22 +128,30 @@ class Store:
             return _load_day(db, line_id, day)
 
     def start_day(
-        self, line_id: str, day: date, absent: list[str], max_moves: int | None, plan: LinePlan, metrics: PlanMetrics
+        self,
+        line_id: str,
+        day: date,
+        absent: list[str],
+        max_moves: int | None,
+        plan: LinePlan,
+        metrics: PlanMetrics,
+        kept: list[str] | None = None,
     ) -> DayRecord:
         """Saves the morning plan. Starting again replaces it, until the first hour is saved."""
         now = _now()
+        kept_json = json.dumps(kept or [])
         with self._transaction() as db:
             row = db.execute("SELECT id FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).fetchone()
             if row is None:
                 day_id = db.execute(
-                    "INSERT INTO days (line_id, day, absent, max_moves, started_at) VALUES (?, ?, ?, ?, ?)",
-                    (line_id, day.isoformat(), json.dumps(absent), max_moves, now),
+                    "INSERT INTO days (line_id, day, absent, kept, max_moves, started_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (line_id, day.isoformat(), json.dumps(absent), kept_json, max_moves, now),
                 ).lastrowid
             else:
                 day_id = row["id"]
                 if db.execute("SELECT 1 FROM hours WHERE day_id = ?", (day_id,)).fetchone():
                     raise DayLocked("Hourly numbers are already saved for this day, so its morning plan can't be replaced.")
-                db.execute("UPDATE days SET absent = ?, max_moves = ? WHERE id = ?", (json.dumps(absent), max_moves, day_id))
+                db.execute("UPDATE days SET absent = ?, kept = ?, max_moves = ? WHERE id = ?", (json.dumps(absent), kept_json, max_moves, day_id))
                 db.execute("DELETE FROM plans WHERE day_id = ?", (day_id,))
             db.execute(
                 "INSERT INTO plans (day_id, from_hour, reason, plan, metrics, created_at) VALUES (?, 0, 'morning', ?, ?, ?)",
@@ -323,6 +332,7 @@ def _load_day(db: sqlite3.Connection, line_id: str, day: date) -> DayRecord | No
         day=row["day"],
         line_id=row["line_id"],
         absent=json.loads(row["absent"]),
+        kept=json.loads(row["kept"]),
         max_moves=row["max_moves"],
         started_at=row["started_at"],
         plans=plans,

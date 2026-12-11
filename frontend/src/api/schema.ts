@@ -485,6 +485,11 @@ export interface components {
             /** Absent */
             absent: string[];
             /**
+             * Kept
+             * @description Workers the supervisor kept in place: no plan that day moves them.
+             */
+            kept?: string[];
+            /**
              * Max Moves
              * @description The move limit the morning plan was made with (None = no limit).
              */
@@ -1225,6 +1230,11 @@ export interface components {
              */
             max_moves?: number | null;
             /**
+             * Keep
+             * @description Workers the supervisor won't move today: each keeps their usual jobs, and the plan works around them.
+             */
+            keep?: string[];
+            /**
              * Day
              * @description The day being planned. Speeds are learned from the days saved before it; leave out to use every saved day.
              */
@@ -1241,6 +1251,13 @@ export interface components {
             optimized: components["schemas"]["BalanceResult"];
             /** @description What the speeds behind these numbers were learned from. */
             learning: components["schemas"]["LearningSummary"];
+            /**
+             * Kept
+             * @description Workers kept in place at the supervisor's request (present ones only).
+             */
+            kept?: string[];
+            /** @description The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept. */
+            if_nobody_kept?: components["schemas"]["WithoutKeeping"] | null;
         };
         /** ReviewCell */
         ReviewCell: {
@@ -1344,6 +1361,11 @@ export interface components {
              * @description The move limit the plan was made with, so the screen can show the same choice again.
              */
             max_moves?: number | null;
+            /**
+             * Kept
+             * @description Workers the supervisor kept in place. The plan must not move them.
+             */
+            kept?: string[];
             /** @description The plan the supervisor chose for the morning. */
             plan: components["schemas"]["LinePlan"];
         };
@@ -1434,6 +1456,16 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WithoutKeeping
+         * @description The best plan with the same move limit if nobody were kept in place: what the supervisor's choice costs.
+         */
+        WithoutKeeping: {
+            /** Output Per Hour */
+            output_per_hour: number;
+            /** Moves */
+            moves: number;
         };
         /** Worker */
         Worker: {

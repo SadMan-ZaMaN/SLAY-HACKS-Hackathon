@@ -14,6 +14,8 @@ interface Props {
   /** True when the plan on screen is the one saved for today. */
   matches: boolean;
   absent: string[];
+  /** People the supervisor kept in place: saved with the day, so no later plan moves them. */
+  kept: string[];
   maxMoves: number | null;
   /** True while a new plan is being worked out: wait for it rather than save the old one. */
   busy: boolean;
@@ -25,14 +27,14 @@ interface Props {
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "failed"; message: string };
 
 /** Saves the plan on screen as today's plan, so every hour can be checked against it. */
-export function StartDayButton({ day, today, plan, matches, absent, maxMoves, busy, unavailable, onStarted }: Props) {
+export function StartDayButton({ day, today, plan, matches, absent, kept, maxMoves, busy, unavailable, onStarted }: Props) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const current = today?.plans.at(-1) ?? null;
 
   async function start() {
     setStatus({ kind: "saving" });
     try {
-      onStarted(await api.startDay(day, { absent, max_moves: maxMoves, plan }));
+      onStarted(await api.startDay(day, { absent, kept, max_moves: maxMoves, plan }));
       setStatus({ kind: "idle" });
     } catch (error) {
       setStatus({ kind: "failed", message: error instanceof ApiError ? error.message : "Couldn't save the plan. Try again." });

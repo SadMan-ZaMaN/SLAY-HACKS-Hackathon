@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "paths": {
     "/api/health": {
@@ -1143,6 +1143,14 @@
             },
             "type": "array",
             "title": "Absent"
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kept",
+            "description": "Workers the supervisor kept in place: no plan that day moves them."
           },
           "max_moves": {
             "anyOf": [
@@ -2501,6 +2509,14 @@
             "title": "Max Moves",
             "description": "Most workers the supervisor is willing to move."
           },
+          "keep": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keep",
+            "description": "Workers the supervisor won't move today: each keeps their usual jobs, and the plan works around them."
+          },
           "day": {
             "anyOf": [
               {
@@ -2538,6 +2554,25 @@
           "learning": {
             "$ref": "#/components/schemas/LearningSummary",
             "description": "What the speeds behind these numbers were learned from."
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kept",
+            "description": "Workers kept in place at the supervisor's request (present ones only)."
+          },
+          "if_nobody_kept": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WithoutKeeping"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept."
           }
         },
         "type": "object",
@@ -2741,6 +2776,14 @@
             ],
             "title": "Max Moves",
             "description": "The move limit the plan was made with, so the screen can show the same choice again."
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kept",
+            "description": "Workers the supervisor kept in place. The plan must not move them."
           },
           "plan": {
             "$ref": "#/components/schemas/LinePlan",
@@ -2947,6 +2990,25 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WithoutKeeping": {
+        "properties": {
+          "output_per_hour": {
+            "type": "number",
+            "title": "Output Per Hour"
+          },
+          "moves": {
+            "type": "integer",
+            "title": "Moves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "output_per_hour",
+          "moves"
+        ],
+        "title": "WithoutKeeping",
+        "description": "The best plan with the same move limit if nobody were kept in place: what the supervisor's choice costs."
       },
       "Worker": {
         "properties": {

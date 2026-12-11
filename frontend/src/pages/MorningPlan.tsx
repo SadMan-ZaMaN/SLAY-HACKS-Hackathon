@@ -43,13 +43,19 @@ export function MorningPlan() {
 function MorningPlanReady({ data }: { data: LineData }) {
   const [today, setToday] = useState<DayRecord | null>(data.today);
   const [absent, setAbsent] = useState<ReadonlySet<string>>(() => new Set(data.today?.absent ?? SAMPLE_ABSENT));
+  const [kept, setKept] = useState<readonly string[]>(() => data.today?.kept ?? []);
   const [maxMoves, setMaxMoves] = useState<number | null>(data.today?.max_moves ?? null);
   const [view, setView] = useState<PlanView>("optimized");
   const [unlimitedMoves, setUnlimitedMoves] = useState<number | null>(null);
   const absentList = useMemo(() => [...absent].sort(), [absent]);
-  // Same people absent and same move limit as the day was started with: show the saved plan itself.
-  const showSaved = today !== null && maxMoves === today.max_moves && absentList.join() === [...today.absent].sort().join();
-  const { result, error, loading } = usePlan(absentList, maxMoves, true, data.day, showSaved);
+  const keptList = useMemo(() => [...kept].sort(), [kept]);
+  // Same people absent and kept, and the same move limit, as the day was started with: show the saved plan itself.
+  const showSaved =
+    today !== null &&
+    maxMoves === today.max_moves &&
+    absentList.join() === [...today.absent].sort().join() &&
+    keptList.join() === [...(today.kept ?? [])].sort().join();
+  const { result, error, loading } = usePlan(absentList, keptList, maxMoves, true, data.day, showSaved);
   const heroRef = useRef<HTMLDivElement>(null);
   const heroOnScreen = useOnScreen(heroRef);
   const movesRef = useRef<HTMLDivElement>(null);
@@ -65,11 +71,11 @@ function MorningPlanReady({ data }: { data: LineData }) {
     if (unlimitedMoves !== null || maxMoves === null) return;
     const controller = new AbortController();
     api
-      .plan({ absent: absentList, max_moves: null, day: data.day }, controller.signal)
+      .plan({ absent: absentList, keep: keptList, max_moves: null, day: data.day }, controller.signal)
       .then((r) => setUnlimitedMoves(r.optimized.moves.length))
       .catch(() => {}); // the slider just stays hidden
     return () => controller.abort();
-  }, [absentList, maxMoves, unlimitedMoves, data.day]);
+  }, [absentList, keptList, maxMoves, unlimitedMoves, data.day]);
 
   const { style, overview } = data;
   const workers = overview.line.workers;
@@ -81,6 +87,7 @@ function MorningPlanReady({ data }: { data: LineData }) {
       .join(" and ");
 
   function toggle(workerId: string) {
+    if (!absent.has(workerId)) setKept((previous) => previous.filter((id) => id !== workerId)); // absent people can't be kept in place
     setAbsent((previous) => {
       const next = new Set(previous);
       if (next.has(workerId)) next.delete(workerId);
@@ -90,11 +97,25 @@ function MorningPlanReady({ data }: { data: LineData }) {
     setMaxMoves(null); // a new situation: start again from the best plan
   }
 
+  /** The supervisor's override: this person stays in their usual seat, and the plan is made again around them. */
+  function keepInPlace(workerId: string) {
+    setKept((previous) => (previous.includes(workerId) ? previous : [...previous, workerId]));
+    setMaxMoves(null);
+  }
+
+  function letMove(workerId: string) {
+    setKept((previous) => previous.filter((id) => id !== workerId));
+    setMaxMoves(null);
+  }
+
   const response = result?.response;
   const savedPlan = today?.plans.at(-1)?.plan;
   // Compares the seats themselves, so the plan just saved counts as saved straight away.
   const matchesSaved = showSaved && response !== undefined && savedPlan !== undefined && samePlan(savedPlan, response.optimized.plan);
-  const stopsLine = response?.optimized.metrics.output_per_hour === 0 ? "Allow more moves first: this plan stops the line." : null;
+  const stopsLine =
+    response?.optimized.metrics.output_per_hour !== 0 ? null
+    : kept.length > 0 ? "Let someone kept in place move first: this plan stops the line."
+    : "Allow more moves first: this plan stops the line.";
   const problem = error
     ? {
         title: error.status === 409 ? "The line can't run with these people" : "No plan right now",
@@ -118,10 +139,10 @@ function MorningPlanReady({ data }: { data: LineData }) {
           <section aria-label="Today's result" className={fade}>
             <div className="grid grid-cols-1 items-end gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_300px]">
               <div ref={heroRef}>
-                <Hero response={response} absentCount={absent.size} maxMoves={result?.maxMoves ?? null} loading={loading} />
+                <Hero response={response} absentCount={absent.size} keptNames={kept.map(workerName)} maxMoves={result?.maxMoves ?? null} loading={loading} />
               </div>
               <div>
-                <FactBox response={response} absentNames={absentList.map(workerName)} />
+                <FactBox response={response} absentNames={absentList.map(workerName)} keptNames={kept.map(workerName)} />
                 <div className="mt-6 space-y-5">
                   <StartDayButton
                     day={data.day}
@@ -129,6 +150,7 @@ function MorningPlanReady({ data }: { data: LineData }) {
                     plan={response.optimized.plan}
                     matches={matchesSaved}
                     absent={absentList}
+                    kept={keptList}
                     maxMoves={maxMoves}
                     busy={loading}
                     unavailable={stopsLine}
@@ -174,6 +196,11 @@ function MorningPlanReady({ data }: { data: LineData }) {
                 unlimitedMoves={unlimitedMoves}
                 maxMoves={maxMoves}
                 onMaxMovesChange={setMaxMoves}
+                kept={[...kept]}
+                workerName={workerName}
+                usualJob={usualJob}
+                onKeep={keepInPlace}
+                onLetMove={letMove}
                 loading={loading}
               />
             )
@@ -223,11 +250,13 @@ function MorningPlanReady({ data }: { data: LineData }) {
 function Hero({
   response,
   absentCount,
+  keptNames,
   maxMoves,
   loading,
 }: {
   response: PlanResponse;
   absentCount: number;
+  keptNames: string[];
   maxMoves: number | null;
   loading: boolean;
 }) {
@@ -241,7 +270,11 @@ function Hero({
   const gainOverQuick = best.output_per_hour - quick;
 
   let summary: string;
-  if (best.output_per_hour === 0) {
+  if (best.output_per_hour === 0 && keptNames.length > 0) {
+    const stopped = best.capacities.find((c) => c.operation_id === best.bottleneck_operation_id)?.name ?? "a step";
+    const letMove = keptNames.length === 1 ? `Let ${keptNames[0]} move.` : "Let one of them move.";
+    summary = `With ${keptWho(keptNames)} kept in place, nobody can cover ${stopped}. ${letMove}`;
+  } else if (best.output_per_hour === 0) {
     summary = `With only ${plural(maxMoves ?? moves, "move")} the line can't restart. Allow more moves on the slider below.`;
   } else if (absentCount === 0) {
     summary = `Everyone is in. With ${plural(moves, "move")}, the line makes ${perHour(best.output_per_hour - normal)} more an hour than in its usual seats.`;
@@ -258,6 +291,7 @@ function Hero({
     }
     summary = `${who} ${without} ${versusQuick}`;
   }
+  if (best.output_per_hour > 0 && response.if_nobody_kept) summary += ` ${keepingCost(keptNames, best.output_per_hour, moves, response.if_nobody_kept)}`;
 
   return (
     <div>
@@ -274,13 +308,30 @@ function Hero({
   );
 }
 
-/** The situation in four lines, set like the fact box beside a report's headline. */
-function FactBox({ response, absentNames }: { response: PlanResponse; absentNames: string[] }) {
+/** What keeping people in place costs, in output and in moves: the supervisor decides, knowing both. */
+function keepingCost(names: string[], output: number, moves: number, free: { output_per_hour: number; moves: number }): string {
+  const who = `Keeping ${keptWho(names)} in place`;
+  const lost = free.output_per_hour - output;
+  const extraMoves = moves - free.moves;
+  if (lost >= 0.5 && extraMoves > 0) return `${who} costs ${perHour(lost)} shirts an hour and ${plural(extraMoves, "more move")}.`;
+  if (lost >= 0.5) return `${who} costs ${perHour(lost)} shirts an hour: ${perHour(free.output_per_hour)} without it.`;
+  if (extraMoves > 0) return `${who} costs nothing in output, but takes ${plural(extraMoves, "more move")}.`;
+  return `${who} costs nothing.`;
+}
+
+/** Names while the sentence stays readable; past three, a count (the fact box beside it lists everyone). */
+function keptWho(names: string[]): string {
+  return names.length <= 3 ? joinNames(names) : `these ${names.length} people`;
+}
+
+/** The situation in a few lines, set like the fact box beside a report's headline. */
+function FactBox({ response, absentNames, keptNames }: { response: PlanResponse; absentNames: string[]; keptNames: string[] }) {
   const best = response.optimized.metrics;
   const slowest = best.capacities.find((c) => c.operation_id === best.bottleneck_operation_id);
   const facts: [string, string, boolean?][] = [
     ["Absent", absentNames.length > 0 ? joinNames(absentNames) : "Nobody", absentNames.length > 0],
     ["Moves", String(response.optimized.moves.length)],
+    ...(keptNames.length > 0 ? [["Kept in place", joinNames(keptNames)] as [string, string]] : []),
     ["Slowest step", slowest ? slowest.name : "None"],
     ["Line efficiency", percent(best.line_efficiency)],
     ["Speeds", speedsText(response.learning)],

@@ -145,7 +145,7 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
     try:
         result = balance_line(
             style, seen, absent, base_plan=base,
-            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0),
+            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0, keep=day.kept),
         )
     except NoFeasiblePlan:
         return None, "No single change can be made with the people present."
