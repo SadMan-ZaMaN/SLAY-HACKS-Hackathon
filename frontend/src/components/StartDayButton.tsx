@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { DayRecord, LinePlan } from "../api/types";
 import { clockTime } from "../lib/format";
+import { useLang, useText } from "../lib/i18n";
 
 interface Props {
   /** Today as YYYY-MM-DD. */
@@ -24,12 +25,45 @@ interface Props {
   onStarted: (record: DayRecord) => void;
 }
 
+const EN = {
+  failed: "Couldn't save the plan. Try again.",
+  todaysPlan: "Today's plan",
+  saved: (time: string) => `saved ${time}`,
+  checkedAgainst: "Each hour's count will be checked against this plan.",
+  alreadyCounted: (time: string | null) =>
+    `Hours are already counted against the plan saved at ${time ?? "the start"}, so this one can't replace it.`,
+  replaces: (time: string | null) => `Today was started at ${time ?? "the start"} with a different plan. This replaces it.`,
+  saves: "Saves this plan as today's, so every hour can be checked against it.",
+  saving: "Saving…",
+  update: "Update today's plan",
+  start: "Start the day with this plan",
+};
+
+const BN: typeof EN = {
+  failed: "প্ল্যান সেভ করা গেল না। আবার চেষ্টা করুন।",
+  todaysPlan: "আজকের প্ল্যান",
+  saved: (time: string) => `${time}-এ সেভ`,
+  checkedAgainst: "প্রতি ঘণ্টার গোনা এই প্ল্যানের সাথে মেলানো হবে।",
+  alreadyCounted: (time: string | null) =>
+    `${time ? `${time}-এ` : "শুরুতে"} সেভ করা প্ল্যান ধরে ঘণ্টা গোনা শুরু হয়ে গেছে, তাই এই প্ল্যান সেটির জায়গা নিতে পারবে না।`,
+  replaces: (time: string | null) => `আজকের দিন ${time ? `${time}-এ ` : ""}অন্য একটি প্ল্যান দিয়ে শুরু হয়েছিল। এই প্ল্যান সেটির জায়গা নেবে।`,
+  saves: "এই প্ল্যানকে আজকের প্ল্যান হিসেবে সেভ করে, যাতে প্রতি ঘণ্টা এর সাথে মেলানো যায়।",
+  saving: "সেভ হচ্ছে…",
+  update: "আজকের প্ল্যান বদলান",
+  start: "এই প্ল্যান দিয়ে দিন শুরু করুন",
+};
+
+const TEXT = { en: EN, bn: BN };
+
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "failed"; message: string };
 
 /** Saves the plan on screen as today's plan, so every hour can be checked against it. */
 export function StartDayButton({ day, today, plan, matches, absent, kept, maxMoves, busy, unavailable, onStarted }: Props) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const lang = useLang();
+  const t = useText(TEXT);
   const current = today?.plans.at(-1) ?? null;
+  const savedAt = current ? clockTime(current.created_at, lang) : null;
 
   async function start() {
     setStatus({ kind: "saving" });
@@ -37,7 +71,7 @@ export function StartDayButton({ day, today, plan, matches, absent, kept, maxMov
       onStarted(await api.startDay(day, { absent, kept, max_moves: maxMoves, plan }));
       setStatus({ kind: "idle" });
     } catch (error) {
-      setStatus({ kind: "failed", message: error instanceof ApiError ? error.message : "Couldn't save the plan. Try again." });
+      setStatus({ kind: "failed", message: error instanceof ApiError ? error.message : t.failed });
     }
   }
 
@@ -47,10 +81,11 @@ export function StartDayButton({ day, today, plan, matches, absent, kept, maxMov
         {/* Same size as the button it replaces, so nothing below jumps */}
         <p className="flex items-center gap-2.5 border border-ink px-4 py-3 text-[15px]">
           <Check weight="bold" className="size-4 shrink-0" aria-hidden="true" />
-          <span className="font-medium">Today's plan</span>
-          <span className="ml-auto font-mono text-[13px] text-muted">saved {clockTime(current.created_at)}</span>
+          <span className="font-medium whitespace-nowrap">{t.todaysPlan}</span>
+          {/* Plex Mono has no Bangla letters: a Bangla time stays in the text face rather than mixing two fonts in one word */}
+          <span className={`ml-auto text-[13px] whitespace-nowrap text-muted ${lang === "bn" ? "" : "font-mono"}`}>{t.saved(savedAt ?? "")}</span>
         </p>
-        <p className="mt-2 text-[13px] text-muted">Each hour's count will be checked against this plan.</p>
+        <p className="mt-2 text-[13px] text-muted">{t.checkedAgainst}</p>
       </div>
     );
   }
@@ -58,14 +93,12 @@ export function StartDayButton({ day, today, plan, matches, absent, kept, maxMov
   if (today && today.hours.length > 0) {
     return (
       <p className="text-[13px] text-muted">
-        Hours are already counted against the plan saved at {current ? clockTime(current.created_at) : "the start"}, so this one can't replace it.
+        {t.alreadyCounted(savedAt)}
       </p>
     );
   }
 
-  let note = today
-    ? `Today was started at ${current ? clockTime(current.created_at) : "the start"} with a different plan. This replaces it.`
-    : "Saves this plan as today's, so every hour can be checked against it.";
+  let note = today ? t.replaces(savedAt) : t.saves;
   if (unavailable) note = "";
 
   return (
@@ -76,7 +109,7 @@ export function StartDayButton({ day, today, plan, matches, absent, kept, maxMov
         disabled={busy || unavailable !== null || status.kind === "saving"}
         className="w-full cursor-pointer bg-ink px-4 py-3 text-[15px] font-medium text-ground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
       >
-        {status.kind === "saving" ? "Saving…" : today ? "Update today's plan" : "Start the day with this plan"}
+        {status.kind === "saving" ? t.saving : today ? t.update : t.start}
       </button>
       <p className="mt-2 text-[13px] text-muted" aria-live="polite">
         {status.kind === "failed" ? <span className="text-alert-ink">{status.message}</span> : note}

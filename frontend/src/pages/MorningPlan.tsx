@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../api/client";
-import type { DayRecord, LearningSummary, PlanResponse } from "../api/types";
+import type { DayRecord, PlanResponse } from "../api/types";
 import { AttendanceList } from "../components/AttendanceList";
 import { LineProfile } from "../components/LineProfile";
 import { MovesPanel } from "../components/MovesPanel";
@@ -13,24 +13,146 @@ import { useLineData, type LineData } from "../hooks/useLineData";
 import { usePlan } from "../hooks/usePlan";
 import { useTweenedNumber } from "../hooks/useTweenedNumber";
 import { joinNames, percent, perHour, plural } from "../lib/format";
+import { useText } from "../lib/i18n";
 import { samePlan } from "../lib/plans";
 
 /** Before today is started, the page opens mid-use: a realistic morning with three people absent. */
 const SAMPLE_ABSENT = ["W08", "W17", "W32"];
 
-const VIEW_TITLES: Record<PlanView, string> = {
-  usual_full_line: "A normal day, step by step",
-  usual_after_absence: "If nobody moves, step by step",
-  quick_fix: "The quick fix, step by step",
-  optimized: "This plan, step by step",
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+const numberWord = (n: number) => WORDS[n] ?? String(n);
+
+const EN = {
+  viewTitles: {
+    usual_full_line: "A normal day, step by step",
+    usual_after_absence: "If nobody moves, step by step",
+    quick_fix: "The quick fix, step by step",
+    optimized: "This plan, step by step",
+  } as Record<PlanView, string>,
+  cantLoad: "Can't load the line",
+  pageTitle: "Morning plan for Line A",
+  todaysResult: "Today's result",
+  theLine: "The line",
+  letKeptMove: "Let someone kept in place move first: this plan stops the line.",
+  allowMoves: "Allow more moves first: this plan stops the line.",
+  cantRunTitle: "The line can't run with these people",
+  noPlanTitle: "No plan right now",
+  cantRunBody: (message: string) => `${message}. Mark someone in, or train a backup for that step.`,
+  cantRunShort: "The line can't run.",
+  shirtsAnHour: "shirts an hour",
+  recalculating: "Recalculating…",
+  moves: (n: number) => plural(n, "move"),
+  bestPlan: "Best plan for today",
+  aStep: "a step",
+  stoppedByKept: (names: string[], step: string) =>
+    `With ${names.length <= 3 ? joinNames(names) : `these ${names.length} people`} kept in place, nobody can cover ${step}. ${
+      names.length === 1 ? `Let ${names[0]} move.` : "Let one of them move."
+    }`,
+  cantRestart: (moves: number) => `With only ${plural(moves, "move")} the line can't restart. Allow more moves on the slider below.`,
+  everyoneIn: (moves: number, gain: string) =>
+    `Everyone is in. With ${plural(moves, "move")}, the line makes ${gain} more an hour than in its usual seats.`,
+  absent: (n: number) => (n === 1 ? "One person is absent." : `${numberWord(n)} people are absent.`),
+  wouldStop: "Without changes the line would stop.",
+  wouldMake: (output: string) => `Without changes it would make ${output} an hour.`,
+  beatsQuick: (gain: string, moves: number) => `This plan makes ${gain} more an hour than the quick fix, with ${plural(moves, "move")}.`,
+  matchesQuick: (moves: number) => `This plan matches the quick fix, with ${plural(moves, "move")}.`,
+  quickWins: (gain: string, quickMoves: number) =>
+    `The quick fix makes ${gain} more here because it uses ${plural(quickMoves, "move")}. Allow more moves to beat it.`,
+  keepCost: (names: string[], lost: string, extraMoves: number, without: string) => {
+    const who = `Keeping ${names.length <= 3 ? joinNames(names) : `these ${names.length} people`} in place`;
+    if (lost !== "0" && extraMoves > 0) return `${who} costs ${lost} shirts an hour and ${plural(extraMoves, "more move")}.`;
+    if (lost !== "0") return `${who} costs ${lost} shirts an hour: ${without} without it.`;
+    if (extraMoves > 0) return `${who} costs nothing in output, but takes ${plural(extraMoves, "more move")}.`;
+    return `${who} costs nothing.`;
+  },
+  facts: {
+    absent: "Absent",
+    nobody: "Nobody",
+    moves: "Moves",
+    kept: "Kept in place",
+    slowest: "Slowest step",
+    none: "None",
+    efficiency: "Line efficiency",
+    speeds: "Speeds",
+  },
+  speedsFromFile: "From the line file. Saved hours will correct them.",
+  speedsLearned: (hours: number, days: number) => `Learned from ${plural(hours, "counted hour")}${days > 1 ? ` over ${days} days` : ""}`,
+  findingPlan: "Finding the best plan",
+  joinNames: (names: string[]) => joinNames(names),
+  stepName: (id: number) => `Step ${id}`,
+  and: " and ",
 };
+
+/** Bangla. Names take a case ending after a hyphen ("Karim-কে"), the usual way with names in Latin letters. */
+const BN: typeof EN = {
+  viewTitles: {
+    usual_full_line: "সাধারণ দিন, ধাপে ধাপে",
+    usual_after_absence: "কাউকে না সরালে, ধাপে ধাপে",
+    quick_fix: "চটজলদি সমাধান, ধাপে ধাপে",
+    optimized: "এই প্ল্যান, ধাপে ধাপে",
+  },
+  cantLoad: "লাইনের তথ্য আনা যাচ্ছে না",
+  pageTitle: "লাইন A-এর সকালের প্ল্যান",
+  todaysResult: "আজকের ফল",
+  theLine: "লাইন",
+  letKeptMove: "আগে জায়গায় রাখা কাউকে সরাতে দিন: এই প্ল্যানে লাইন থেমে যায়।",
+  allowMoves: "আগে আরও বদলের অনুমতি দিন: এই প্ল্যানে লাইন থেমে যায়।",
+  cantRunTitle: "এই লোকজন দিয়ে লাইন চলবে না",
+  noPlanTitle: "এখন কোনো প্ল্যান নেই",
+  cantRunBody: (message: string) => `${message}। কাউকে উপস্থিত দেখান, অথবা ওই ধাপের জন্য একজন বিকল্প কর্মী তৈরি করুন।`,
+  cantRunShort: "লাইন চলবে না।",
+  shirtsAnHour: "শার্ট প্রতি ঘণ্টায়",
+  recalculating: "আবার হিসাব হচ্ছে…",
+  moves: (n: number) => `${n}টি বদল`,
+  bestPlan: "আজকের সেরা প্ল্যান",
+  aStep: "একটি ধাপ",
+  stoppedByKept: (names: string[], step: string) =>
+    `${names.length <= 3 ? joinNames(names, "bn") : `এই ${names.length} জন`} জায়গায় থাকলে ${step} করার কেউ থাকে না। ${
+      names.length === 1 ? `${names[0]}-কে সরাতে দিন।` : "তাঁদের একজনকে সরাতে দিন।"
+    }`,
+  cantRestart: (moves: number) => `মাত্র ${moves}টি বদলে লাইন আবার চালু হয় না। নিচের স্লাইডারে আরও বদলের অনুমতি দিন।`,
+  everyoneIn: (moves: number, gain: string) => `সবাই উপস্থিত। ${moves}টি বদলে লাইন নিয়মিত জায়গার চেয়ে ঘণ্টায় ${gain}টি বেশি বানায়।`,
+  absent: (n: number) => (n === 1 ? "একজন অনুপস্থিত।" : `${n} জন অনুপস্থিত।`),
+  wouldStop: "কিছু না বদলালে লাইন থেমে যেত।",
+  wouldMake: (output: string) => `কিছু না বদলালে ঘণ্টায় ${output}টি হতো।`,
+  beatsQuick: (gain: string, moves: number) => `এই প্ল্যান চটজলদি সমাধানের চেয়ে ঘণ্টায় ${gain}টি বেশি বানায়, ${moves}টি বদলে।`,
+  matchesQuick: (moves: number) => `এই প্ল্যান চটজলদি সমাধানের সমান বানায়, ${moves}টি বদলে।`,
+  quickWins: (gain: string, quickMoves: number) =>
+    `এখানে চটজলদি সমাধান ঘণ্টায় ${gain}টি বেশি বানায়, কারণ তাতে ${quickMoves}টি বদল লাগে। এর চেয়ে ভালো করতে আরও বদলের অনুমতি দিন।`,
+  keepCost: (names: string[], lost: string, extraMoves: number, without: string) => {
+    const who = `${names.length <= 3 ? `${joinNames(names, "bn")}-কে` : `এই ${names.length} জনকে`} জায়গায় রাখলে`;
+    if (lost !== "0" && extraMoves > 0) return `${who} ঘণ্টায় ${lost}টি শার্ট কম হয়, আর ${extraMoves}টি বদল বেশি লাগে।`;
+    if (lost !== "0") return `${who} ঘণ্টায় ${lost}টি শার্ট কম হয়: না রাখলে ${without}টি।`;
+    if (extraMoves > 0) return `${who} উৎপাদন কমে না, তবে ${extraMoves}টি বদল বেশি লাগে।`;
+    return `${who} কিছুই কমে না।`;
+  },
+  facts: {
+    absent: "অনুপস্থিত",
+    nobody: "কেউ না",
+    moves: "বদল",
+    kept: "জায়গায় রাখা",
+    slowest: "সবচেয়ে ধীর ধাপ",
+    none: "নেই",
+    efficiency: "লাইনের দক্ষতা",
+    speeds: "গতি",
+  },
+  speedsFromFile: "লাইন ফাইল থেকে। সেভ করা ঘণ্টাগুলো এগুলো ঠিক করে নেবে।",
+  speedsLearned: (hours: number, days: number) => `${hours}টি গোনা ঘণ্টা থেকে শেখা${days > 1 ? `, ${days} দিনে` : ""}`,
+  findingPlan: "সেরা প্ল্যান খোঁজা হচ্ছে",
+  joinNames: (names: string[]) => joinNames(names, "bn"),
+  stepName: (id: number) => `ধাপ ${id}`,
+  and: " ও ",
+};
+
+const TEXT = { en: EN, bn: BN };
 
 export function MorningPlan() {
   const { data, error: loadError, retry } = useLineData();
+  const t = useText(TEXT);
 
   if (loadError) {
     return (
-      <Notice title="Can't load the line" action={<RetryButton onClick={retry} />}>
+      <Notice title={t.cantLoad} action={<RetryButton onClick={retry} />}>
         {loadError}
       </Notice>
     );
@@ -41,6 +163,7 @@ export function MorningPlan() {
 
 /** The page once the line and today's saved day are known, so its state can start from them. */
 function MorningPlanReady({ data }: { data: LineData }) {
+  const t = useText(TEXT);
   const [today, setToday] = useState<DayRecord | null>(data.today);
   const [absent, setAbsent] = useState<ReadonlySet<string>>(() => new Set(data.today?.absent ?? SAMPLE_ABSENT));
   const [kept, setKept] = useState<readonly string[]>(() => data.today?.kept ?? []);
@@ -80,11 +203,11 @@ function MorningPlanReady({ data }: { data: LineData }) {
   const { style, overview } = data;
   const workers = overview.line.workers;
   const workerName = (id: string) => workers.find((w) => w.id === id)?.name ?? id;
-  const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? `Step ${id}`;
+  const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? t.stepName(id);
   const usualJob = (workerId: string) =>
     Object.keys(overview.line.standard_plan.allocations[workerId] ?? {})
       .map((id) => opName(Number(id)))
-      .join(" and ");
+      .join(t.and);
 
   function toggle(workerId: string) {
     if (!absent.has(workerId)) setKept((previous) => previous.filter((id) => id !== workerId)); // absent people can't be kept in place
@@ -114,19 +237,19 @@ function MorningPlanReady({ data }: { data: LineData }) {
   const matchesSaved = showSaved && response !== undefined && savedPlan !== undefined && samePlan(savedPlan, response.optimized.plan);
   const stopsLine =
     response?.optimized.metrics.output_per_hour !== 0 ? null
-    : kept.length > 0 ? "Let someone kept in place move first: this plan stops the line."
-    : "Allow more moves first: this plan stops the line.";
+    : kept.length > 0 ? t.letKeptMove
+    : t.allowMoves;
   const problem = error
     ? {
-        title: error.status === 409 ? "The line can't run with these people" : "No plan right now",
-        body: error.status === 409 ? `${error.message}. Mark someone in, or train a backup for that step.` : error.message,
+        title: error.status === 409 ? t.cantRunTitle : t.noPlanTitle,
+        body: error.status === 409 ? t.cantRunBody(error.message) : error.message,
       }
     : null;
   const fade = `transition-opacity duration-200 ${loading ? "opacity-60" : ""}`;
 
   return (
     <div>
-      <h1 className="sr-only">Morning plan for Line A</h1>
+      <h1 className="sr-only">{t.pageTitle}</h1>
 
       {problem ? (
         <div className="max-w-2xl">
@@ -136,7 +259,7 @@ function MorningPlanReady({ data }: { data: LineData }) {
         <ResultSkeleton />
       ) : (
         <>
-          <section aria-label="Today's result" className={fade}>
+          <section aria-label={t.todaysResult} className={fade}>
             <div className="grid grid-cols-1 items-end gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_300px]">
               <div ref={heroRef}>
                 <Hero response={response} absentCount={absent.size} keptNames={kept.map(workerName)} maxMoves={result?.maxMoves ?? null} loading={loading} />
@@ -165,9 +288,9 @@ function MorningPlanReady({ data }: { data: LineData }) {
             </div>
           </section>
 
-          <section aria-label="The line" className={`mt-16 lg:mt-24 ${fade}`}>
+          <section aria-label={t.theLine} className={`mt-16 lg:mt-24 ${fade}`}>
             <LineProfile
-              title={VIEW_TITLES[view]}
+              title={t.viewTitles[view]}
               metrics={metricsFor(response, view)}
               style={style}
               workerName={workerName}
@@ -228,16 +351,16 @@ function MorningPlanReady({ data }: { data: LineData }) {
         >
           {problem ? (
             <p className="text-sm">
-              <span className="font-medium text-alert-ink">The line can't run.</span> {error?.message}
+              <span className="font-medium text-alert-ink">{t.cantRunShort}</span> {error?.message}
             </p>
           ) : (
             response && (
               <div className="flex items-baseline justify-between gap-4">
                 <p>
                   <span className="font-mono text-[30px] leading-none font-medium tracking-[-0.05em]">{perHour(response.optimized.metrics.output_per_hour)}</span>{" "}
-                  <span className="font-medium">shirts an hour</span>
+                  <span className="font-medium">{t.shirtsAnHour}</span>
                 </p>
-                <p className="font-mono text-[13px] text-muted">{loading ? "Recalculating…" : plural(response.optimized.moves.length, "move")}</p>
+                <p className="text-[13px] text-muted">{loading ? t.recalculating : t.moves(response.optimized.moves.length)}</p>
               </div>
             )
           )}
@@ -260,6 +383,7 @@ function Hero({
   maxMoves: number | null;
   loading: boolean;
 }) {
+  const t = useText(TEXT);
   const best = response.optimized.metrics;
   const shown = useTweenedNumber(best.output_per_hour);
   const moves = response.optimized.moves.length;
@@ -271,70 +395,56 @@ function Hero({
 
   let summary: string;
   if (best.output_per_hour === 0 && keptNames.length > 0) {
-    const stopped = best.capacities.find((c) => c.operation_id === best.bottleneck_operation_id)?.name ?? "a step";
-    const letMove = keptNames.length === 1 ? `Let ${keptNames[0]} move.` : "Let one of them move.";
-    summary = `With ${keptWho(keptNames)} kept in place, nobody can cover ${stopped}. ${letMove}`;
+    const stopped = best.capacities.find((c) => c.operation_id === best.bottleneck_operation_id)?.name ?? t.aStep;
+    summary = t.stoppedByKept(keptNames, stopped);
   } else if (best.output_per_hour === 0) {
-    summary = `With only ${plural(maxMoves ?? moves, "move")} the line can't restart. Allow more moves on the slider below.`;
+    summary = t.cantRestart(maxMoves ?? moves);
   } else if (absentCount === 0) {
-    summary = `Everyone is in. With ${plural(moves, "move")}, the line makes ${perHour(best.output_per_hour - normal)} more an hour than in its usual seats.`;
+    summary = t.everyoneIn(moves, perHour(best.output_per_hour - normal));
   } else {
-    const who = `${absentCount === 1 ? "One person is" : `${numberWord(absentCount)} people are`} absent.`;
-    const without = usualAfter === 0 ? "Without changes the line would stop." : `Without changes it would make ${perHour(usualAfter)} an hour.`;
+    const without = usualAfter === 0 ? t.wouldStop : t.wouldMake(perHour(usualAfter));
     let versusQuick: string;
-    if (gainOverQuick >= 0.5) {
-      versusQuick = `This plan makes ${perHour(gainOverQuick)} more an hour than the quick fix, with ${plural(moves, "move")}.`;
-    } else if (gainOverQuick > -0.5) {
-      versusQuick = `This plan matches the quick fix, with ${plural(moves, "move")}.`;
-    } else {
-      versusQuick = `The quick fix makes ${perHour(-gainOverQuick)} more here because it uses ${plural(quickMoves, "move")}. Allow more moves to beat it.`;
-    }
-    summary = `${who} ${without} ${versusQuick}`;
+    if (gainOverQuick >= 0.5) versusQuick = t.beatsQuick(perHour(gainOverQuick), moves);
+    else if (gainOverQuick > -0.5) versusQuick = t.matchesQuick(moves);
+    else versusQuick = t.quickWins(perHour(-gainOverQuick), quickMoves);
+    summary = `${t.absent(absentCount)} ${without} ${versusQuick}`;
   }
-  if (best.output_per_hour > 0 && response.if_nobody_kept) summary += ` ${keepingCost(keptNames, best.output_per_hour, moves, response.if_nobody_kept)}`;
+  if (best.output_per_hour > 0 && response.if_nobody_kept) {
+    // What keeping people in place costs, in output and in moves: the supervisor decides, knowing both.
+    const free = response.if_nobody_kept;
+    const lost = free.output_per_hour - best.output_per_hour;
+    summary += ` ${t.keepCost(keptNames, lost >= 0.5 ? perHour(lost) : "0", moves - free.moves, perHour(free.output_per_hour))}`;
+  }
 
   return (
     <div>
       <p className="label-mono text-muted">
-        Best plan for today
-        {loading && <span> · Recalculating…</span>}
+        {t.bestPlan}
+        {loading && <span> · {t.recalculating}</span>}
       </p>
       <p className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-2">
         <span className="font-mono text-[clamp(5.5rem,13vw,8.75rem)] leading-[0.85] font-medium tracking-[-0.07em]">{perHour(shown)}</span>
-        <span className="text-[clamp(1.5rem,2.6vw,1.875rem)] leading-none font-medium font-stretch-[90%]">shirts an hour</span>
+        <span className="text-[clamp(1.5rem,2.6vw,1.875rem)] leading-none font-medium font-stretch-[90%]">{t.shirtsAnHour}</span>
       </p>
       <p className="mt-7 max-w-[52ch] text-lg text-muted">{summary}</p>
     </div>
   );
 }
 
-/** What keeping people in place costs, in output and in moves: the supervisor decides, knowing both. */
-function keepingCost(names: string[], output: number, moves: number, free: { output_per_hour: number; moves: number }): string {
-  const who = `Keeping ${keptWho(names)} in place`;
-  const lost = free.output_per_hour - output;
-  const extraMoves = moves - free.moves;
-  if (lost >= 0.5 && extraMoves > 0) return `${who} costs ${perHour(lost)} shirts an hour and ${plural(extraMoves, "more move")}.`;
-  if (lost >= 0.5) return `${who} costs ${perHour(lost)} shirts an hour: ${perHour(free.output_per_hour)} without it.`;
-  if (extraMoves > 0) return `${who} costs nothing in output, but takes ${plural(extraMoves, "more move")}.`;
-  return `${who} costs nothing.`;
-}
-
-/** Names while the sentence stays readable; past three, a count (the fact box beside it lists everyone). */
-function keptWho(names: string[]): string {
-  return names.length <= 3 ? joinNames(names) : `these ${names.length} people`;
-}
-
 /** The situation in a few lines, set like the fact box beside a report's headline. */
 function FactBox({ response, absentNames, keptNames }: { response: PlanResponse; absentNames: string[]; keptNames: string[] }) {
+  const t = useText(TEXT);
   const best = response.optimized.metrics;
   const slowest = best.capacities.find((c) => c.operation_id === best.bottleneck_operation_id);
+  const learning = response.learning;
   const facts: [string, string, boolean?][] = [
-    ["Absent", absentNames.length > 0 ? joinNames(absentNames) : "Nobody", absentNames.length > 0],
-    ["Moves", String(response.optimized.moves.length)],
-    ...(keptNames.length > 0 ? [["Kept in place", joinNames(keptNames)] as [string, string]] : []),
-    ["Slowest step", slowest ? slowest.name : "None"],
-    ["Line efficiency", percent(best.line_efficiency)],
-    ["Speeds", speedsText(response.learning)],
+    [t.facts.absent, absentNames.length > 0 ? t.joinNames(absentNames) : t.facts.nobody, absentNames.length > 0],
+    [t.facts.moves, String(response.optimized.moves.length)],
+    ...(keptNames.length > 0 ? [[t.facts.kept, t.joinNames(keptNames)] as [string, string]] : []),
+    [t.facts.slowest, slowest ? slowest.name : t.facts.none],
+    [t.facts.efficiency, percent(best.line_efficiency)],
+    // Where the speeds behind the plan come from, for the whole line (never per person).
+    [t.facts.speeds, learning.hours_used === 0 ? t.speedsFromFile : t.speedsLearned(learning.hours_used, learning.days)],
   ];
   return (
     <dl className="border-t border-ink text-sm">
@@ -347,16 +457,6 @@ function FactBox({ response, absentNames, keptNames }: { response: PlanResponse;
     </dl>
   );
 }
-
-/** Where the speeds behind the plan come from, for the whole line (never per person). */
-function speedsText(learning: LearningSummary): string {
-  if (learning.hours_used === 0) return "From the line file. Saved hours will correct them.";
-  const days = learning.days > 1 ? ` over ${learning.days} days` : "";
-  return `Learned from ${plural(learning.hours_used, "counted hour")}${days}`;
-}
-
-const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
-const numberWord = (n: number) => WORDS[n] ?? String(n);
 
 /** Top of the profile's scale: the tallest column of any plan, rounded up to the next 50. */
 function scaleTop(response: PlanResponse): number {
@@ -401,8 +501,9 @@ function useMoreBelow(ref: RefObject<HTMLElement | null>) {
 }
 
 function ResultSkeleton() {
+  const t = useText(TEXT);
   return (
-    <div className="animate-pulse" aria-label="Finding the best plan">
+    <div className="animate-pulse" aria-label={t.findingPlan}>
       <div className="h-4 w-40 bg-wash" />
       <div className="mt-5 h-36 w-72 max-w-full bg-wash" />
       <div className="mt-8 h-4 w-96 max-w-full bg-wash" />

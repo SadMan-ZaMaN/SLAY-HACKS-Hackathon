@@ -112,12 +112,14 @@ def test_no_change_when_the_line_made_its_target(store):
     analysis = analyse_day(style, line, day)
     assert analysis.suggestion is None
     assert "target" in analysis.no_suggestion
+    assert analysis.no_suggestion_reason == "on_target"
 
 
 def test_no_change_after_the_last_hour(store):
     style, line = started(store)
     day = store.save_hour(line.id, DAY, 7, "typed", hour_of_work(slow={planned_bottleneck(): 0.7}))
-    assert "last hour" in analyse_day(style, line, day).no_suggestion
+    last = analyse_day(style, line, day)
+    assert "last hour" in last.no_suggestion and last.no_suggestion_reason == "last_hour"
 
 
 def test_no_second_suggestion_once_the_next_hour_has_a_change(store):
@@ -128,6 +130,7 @@ def test_no_second_suggestion_once_the_next_hour_has_a_change(store):
     analysis = analyse_day(style, line, day)
     assert analysis.suggestion is None
     assert "already changed" in analysis.no_suggestion
+    assert analysis.no_suggestion_reason == "already_changed"
 
 
 def test_no_change_suggested_from_an_unusual_hour(store):
@@ -138,6 +141,7 @@ def test_no_change_suggested_from_an_unusual_hour(store):
     assert analysis.hours[0].unusual
     assert analysis.suggestion is None
     assert "marked unusual" in analysis.no_suggestion
+    assert analysis.no_suggestion_reason == "unusual"
 
 
 def test_nothing_counted_yet(store):
@@ -145,6 +149,7 @@ def test_nothing_counted_yet(store):
     analysis = analyse_day(style, line, store.get_day(line.id, DAY))
     assert analysis.hours == [] and analysis.suggestion is None
     assert "Nothing counted" in analysis.no_suggestion
+    assert analysis.no_suggestion_reason == "nothing_counted"
 
 
 def test_totals_for_the_day(store):
@@ -224,3 +229,12 @@ def test_api_a_change_is_checked_like_the_morning_plan():
     response = client.put("/api/days/2026-12-10/plans/1", json={"plan": plan_json()})  # gives absent W05 a job
     assert response.status_code == 422
     assert load_line().worker("W05").name in response.json()["detail"]
+
+
+def test_every_reason_for_no_suggestion_has_words():
+    """The screens translate the reason code; the English sentence stays for the API's readers."""
+    from typing import get_args
+
+    from app.hour_analysis import NO_SUGGESTION_TEXT, NoSuggestion
+
+    assert set(NO_SUGGESTION_TEXT) == set(get_args(NoSuggestion))

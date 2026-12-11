@@ -11,19 +11,84 @@ import { OvertimeToday } from "../components/OvertimeToday";
 import { RetryButton } from "../components/RetryButton";
 import { useLineData, type LineData } from "../hooks/useLineData";
 import { joinNames } from "../lib/format";
+import { useLang, useText } from "../lib/i18n";
 import { shrinkPhoto } from "../lib/photo";
+
+const EN = {
+  cantLoad: "Can't load the line",
+  loading: "Loading",
+  stepName: (id: number) => `Step ${id}`,
+  hourName: (n: number) => `Hour ${n}`,
+  nothingNew: "Nothing new on this sheet",
+  noNumbers: "No numbers found",
+  alreadySaved: (labels: string[]) =>
+    `${joinNames(labels)} ${labels.length === 1 ? "is" : "are"} already saved. Write the next hour's numbers on the sheet, then take a new photo.`,
+  emptyBoxes: "The sheet was found, but its boxes look empty. Check it's today's filled-in sheet.",
+  cantRead: "Couldn't read the sheet",
+  tryAgain: "Try again.",
+  changeMade: (from: string, name: string, jobs: string) => `From ${from}, ${name} works on ${jobs}. Tell ${name} now.`,
+  saved: (labels: string[]) => `${joinNames(labels)} saved.`,
+  allSaved: (hours: number) => `All ${hours} hours are saved for today. If the line works overtime, save it below.`,
+  firstHour: (next: string) =>
+    `When ${next} ends, photograph the sheet. Every step's number is read, and you check them before anything is saved.`,
+  someSaved: (labels: string[], next: string) =>
+    `${joinNames(labels)} ${labels.length === 1 ? "is" : "are"} saved. When ${next} ends, photograph the sheet again.`,
+  pageTitle: "This hour on Line A",
+  thisHour: "This hour",
+  today: "Today",
+  done: "Done",
+  typeIn: "Type the numbers in",
+  reading: "Reading the sheet…",
+  photograph: "Photograph the sheet",
+  notStarted: "Today hasn't started yet",
+  notStartedBody: "Choose today's plan on the morning screen and press Start the day. Then come back here at the end of each hour.",
+  goMorning: "Go to the morning plan",
+};
+
+const BN: typeof EN = {
+  cantLoad: "লাইনের তথ্য আনা যাচ্ছে না",
+  loading: "লোড হচ্ছে",
+  stepName: (id: number) => `ধাপ ${id}`,
+  hourName: (n: number) => `ঘণ্টা ${n}`,
+  nothingNew: "এই শিটে নতুন কিছু নেই",
+  noNumbers: "কোনো সংখ্যা পাওয়া যায়নি",
+  alreadySaved: (labels: string[]) =>
+    `${joinNames(labels, "bn")} আগেই সেভ করা আছে। শিটে পরের ঘণ্টার সংখ্যা লিখে নতুন করে ছবি তুলুন।`,
+  emptyBoxes: "শিট পাওয়া গেছে, কিন্তু ঘরগুলো খালি মনে হচ্ছে। দেখে নিন এটি আজকের পূরণ করা শিট কিনা।",
+  cantRead: "শিট পড়া গেল না",
+  tryAgain: "আবার চেষ্টা করুন।",
+  changeMade: (from: string, name: string, jobs: string) => `${from} থেকে ${name} কাজ করবেন: ${jobs}। এখনই ${name}-কে জানিয়ে দিন।`,
+  saved: (labels: string[]) => `${joinNames(labels, "bn")} সেভ হয়েছে।`,
+  allSaved: (hours: number) => `আজকের ${hours}টি ঘণ্টাই সেভ হয়েছে। লাইন ওভারটাইম করলে নিচে সেভ করুন।`,
+  firstHour: (next: string) =>
+    `${next} শেষ হলে শিটের ছবি তুলুন। প্রতিটি ধাপের সংখ্যা পড়া হবে, আর কিছু সেভ হওয়ার আগে আপনি সেগুলো মিলিয়ে নেবেন।`,
+  someSaved: (labels: string[], next: string) => `${joinNames(labels, "bn")} সেভ হয়েছে। ${next} শেষ হলে আবার শিটের ছবি তুলুন।`,
+  pageTitle: "লাইন A-এর এই ঘণ্টা",
+  thisHour: "এই ঘণ্টা",
+  today: "আজ",
+  done: "শেষ",
+  typeIn: "সংখ্যা হাতে লিখুন",
+  reading: "শিট পড়া হচ্ছে…",
+  photograph: "শিটের ছবি তুলুন",
+  notStarted: "আজকের দিন এখনো শুরু হয়নি",
+  notStartedBody: "সকালের স্ক্রিনে আজকের প্ল্যান বেছে নিয়ে “এই প্ল্যান দিয়ে দিন শুরু করুন” চাপুন। তারপর প্রতি ঘণ্টার শেষে এখানে ফিরে আসুন।",
+  goMorning: "সকালের প্ল্যানে যান",
+};
+
+const TEXT = { en: EN, bn: BN };
 
 export function ThisHour() {
   const { data, error, retry } = useLineData();
+  const t = useText(TEXT);
 
   if (error) {
     return (
-      <Notice title="Can't load the line" action={<RetryButton onClick={retry} />}>
+      <Notice title={t.cantLoad} action={<RetryButton onClick={retry} />}>
         {error}
       </Notice>
     );
   }
-  if (!data) return <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-label="Loading" />;
+  if (!data) return <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-label={t.loading} />;
   if (!data.today) return <NotStarted />;
   return <ThisHourReady data={data} startedDay={data.today} />;
 }
@@ -38,6 +103,8 @@ type Message = { kind: "saved"; text: string } | { kind: "problem"; title: strin
 function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRecord }) {
   const { style, overview, day } = data;
   const labels = overview.hour_labels;
+  const lang = useLang();
+  const t = TEXT[lang];
   const [today, setToday] = useState(startedDay);
   const [mode, setMode] = useState<Mode>({ kind: "overview" });
   const [message, setMessage] = useState<Message | null>(null);
@@ -61,10 +128,10 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const saved = new Set(today.hours.map((h) => h.hour));
   const next = labels.findIndex((_, hour) => !saved.has(hour));
   const workerName = (id: string) => overview.line.workers.find((w) => w.id === id)?.name ?? id;
-  const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? `Step ${id}`;
+  const opName = (id: number) => style.operations.find((op) => op.id === id)?.name ?? t.stepName(id);
   const unusual = new Set(today.hours.filter((h) => h.unusual).map((h) => h.hour));
   const finished = new Map((analysis?.hours ?? []).map((h) => [h.hour, h.finished] as const));
-  const labelOf = (hour: number) => labels[hour] ?? `Hour ${hour + 1}`;
+  const labelOf = (hour: number) => labels[hour] ?? t.hourName(hour + 1);
   const planFor = (hour: number) => (today.plans.filter((p) => p.from_hour <= hour).at(-1) ?? today.plans[0])?.plan ?? { allocations: {} };
 
   async function readPhoto(file: File) {
@@ -76,11 +143,8 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
         const done = review.already_saved.map(labelOf);
         setMessage({
           kind: "problem",
-          title: done.length > 0 ? "Nothing new on this sheet" : "No numbers found",
-          text:
-            done.length > 0
-              ? `${joinNames(done)} ${done.length === 1 ? "is" : "are"} already saved. Write the next hour's numbers on the sheet, then take a new photo.`
-              : "The sheet was found, but its boxes look empty. Check it's today's filled-in sheet.",
+          title: done.length > 0 ? t.nothingNew : t.noNumbers,
+          text: done.length > 0 ? t.alreadySaved(done) : t.emptyBoxes,
         });
         setMode({ kind: "overview" });
         return;
@@ -88,7 +152,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       savedInThisRound.current = [];
       setMode({ kind: "review", queue: review.hours.map(fromReview), index: 0 });
     } catch (error) {
-      setMessage({ kind: "problem", title: "Couldn't read the sheet", text: error instanceof ApiError ? error.message : "Try again." });
+      setMessage({ kind: "problem", title: t.cantRead, text: error instanceof ApiError ? error.message : t.tryAgain });
       setMode({ kind: "overview" });
     }
   }
@@ -99,7 +163,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
     const jobs = Object.entries(move.after)
       .map(([id, share]) => `${opName(Number(id))} ${Math.round(share * 100)}%`)
       .join(", ");
-    setMessage({ kind: "saved", text: `From ${labelOf(suggestion.from_hour)}, ${move.worker_name} works on ${jobs}. Tell ${move.worker_name} now.` });
+    setMessage({ kind: "saved", text: t.changeMade(labelOf(suggestion.from_hour), move.worker_name, jobs) });
     window.scrollTo(0, 0);
   }
 
@@ -120,7 +184,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       setMode({ ...mode, index: mode.index + 1 });
     } else {
       setMode({ kind: "overview" });
-      setMessage({ kind: "saved", text: `${joinNames(savedInThisRound.current)} saved.` });
+      setMessage({ kind: "saved", text: t.saved(savedInThisRound.current) });
     }
   }
 
@@ -130,14 +194,14 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       <HourReviewForm
         key={draft.hour}
         draft={draft}
-        position={mode.queue.length > 1 ? `${mode.index + 1} of ${mode.queue.length}` : null}
+        position={mode.queue.length > 1 ? { index: mode.index + 1, of: mode.queue.length } : null}
         style={style}
         plan={planFor(draft.hour)}
         workerName={workerName}
         onSave={save}
         onCancel={() => {
           setMode({ kind: "overview" });
-          if (savedInThisRound.current.length > 0) setMessage({ kind: "saved", text: `${joinNames(savedInThisRound.current)} saved.` });
+          if (savedInThisRound.current.length > 0) setMessage({ kind: "saved", text: t.saved(savedInThisRound.current) });
         }}
       />
     );
@@ -145,17 +209,22 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
 
   const savedLabels = labels.filter((_, hour) => saved.has(hour));
   let summary: string;
-  if (next === -1) summary = `All ${labels.length} hours are saved for today. If the line works overtime, save it below.`;
-  else if (savedLabels.length === 0) summary = `When ${labelOf(next)} ends, photograph the sheet. Every step's number is read, and you check them before anything is saved.`;
-  else summary = `${joinNames(savedLabels)} ${savedLabels.length === 1 ? "is" : "are"} saved. When ${labelOf(next)} ends, photograph the sheet again.`;
+  if (next === -1) summary = t.allSaved(labels.length);
+  else if (savedLabels.length === 0) summary = t.firstHour(labelOf(next));
+  else summary = t.someSaved(savedLabels, labelOf(next));
 
   return (
     <div>
-      <h1 className="sr-only">This hour on Line A</h1>
-      <section aria-label="This hour">
-        <p className="label-mono text-muted">{next === -1 ? "Today" : "This hour"}</p>
-        <p className="mt-4 font-mono text-[clamp(4.5rem,11vw,7.5rem)] leading-[0.85] font-medium tracking-[-0.07em]">
-          {next === -1 ? "Done" : labelOf(next)}
+      <h1 className="sr-only">{t.pageTitle}</h1>
+      <section aria-label={t.thisHour}>
+        <p className="label-mono text-muted">{next === -1 ? t.today : t.thisHour}</p>
+        {/* Tight spacing suits the digits; a Bangla word keeps its own, or its joined letters come apart */}
+        <p
+          className={`mt-4 font-mono text-[clamp(4.5rem,11vw,7.5rem)] leading-[0.85] font-medium ${
+            next === -1 && lang === "bn" ? "" : "tracking-[-0.07em]"
+          }`}
+        >
+          {next === -1 ? t.done : labelOf(next)}
         </p>
         <p className="mt-7 max-w-[52ch] text-lg text-muted">{summary}</p>
 
@@ -167,7 +236,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
             disabled={mode.kind === "reading"}
             className="flex-1 cursor-pointer border border-ink px-4 py-3 text-[15px] font-medium hover:bg-wash disabled:cursor-default disabled:opacity-50"
           >
-            Type the numbers in
+            {t.typeIn}
           </button>
         </div>
 
@@ -201,6 +270,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
 
 /** Opens the camera (or the file picker on a laptop) and hands back the photo. */
 function PhotoButton({ reading, onPick }: { reading: boolean; onPick: (file: File) => void }) {
+  const t = useText(TEXT);
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -210,7 +280,7 @@ function PhotoButton({ reading, onPick }: { reading: boolean; onPick: (file: Fil
         disabled={reading}
         className="flex-1 cursor-pointer bg-ink px-4 py-3 text-[15px] font-medium text-ground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60"
       >
-        {reading ? "Reading the sheet…" : "Photograph the sheet"}
+        {reading ? t.reading : t.photograph}
       </button>
       <input
         ref={input}
@@ -228,15 +298,14 @@ function PhotoButton({ reading, onPick }: { reading: boolean; onPick: (file: Fil
 }
 
 function NotStarted() {
+  const t = useText(TEXT);
   return (
     <div className="max-w-2xl">
-      <p className="label-mono text-muted">This hour</p>
-      <h1 className="mt-4 text-[clamp(2rem,5vw,2.75rem)] leading-tight font-semibold font-stretch-[85%]">Today hasn't started yet</h1>
-      <p className="mt-4 text-lg text-muted">
-        Choose today's plan on the morning screen and press Start the day. Then come back here at the end of each hour.
-      </p>
+      <p className="label-mono text-muted">{t.thisHour}</p>
+      <h1 className="mt-4 text-[clamp(2rem,5vw,2.75rem)] leading-tight font-semibold font-stretch-[85%]">{t.notStarted}</h1>
+      <p className="mt-4 text-lg text-muted">{t.notStartedBody}</p>
       <Link href="/" className="mt-8 inline-block bg-ink px-5 py-3 text-[15px] font-medium text-ground hover:opacity-90">
-        Go to the morning plan
+        {t.goMorning}
       </Link>
     </div>
   );

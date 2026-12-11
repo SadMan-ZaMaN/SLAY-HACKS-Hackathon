@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import type { LinePlan, ReviewCell, Style } from "../api/types";
 import { joinNames, perHour, plural } from "../lib/format";
+import { useLang } from "../lib/i18n";
 
 /** One step's line in the form. */
 export interface DraftRow {
@@ -29,8 +30,8 @@ export interface HourDraft {
 
 interface Props {
   draft: HourDraft;
-  /** "1 of 2" when the photo had more than one new hour. */
-  position: string | null;
+  /** Which of the photo's new hours this is ("1 of 2"), or null when it had only one. */
+  position: { index: number; of: number } | null;
   style: Style;
   /** The plan in force that hour, to show who works on each step. */
   plan: LinePlan;
@@ -41,20 +42,71 @@ interface Props {
 
 const isValid = (value: string) => value === "" || /^\d{1,3}$/.test(value);
 
-function reasonText(reason: DraftRow["reasons"][number], capacity: number | null): string {
-  switch (reason) {
-    case "unsure":
-      return "Unsure of a digit";
-    case "faint":
-      return "Faint writing";
-    case "gap":
-      return "A box is skipped";
-    case "too_high":
-      return capacity === null ? "Higher than this step can make" : `More than this step can make (about ${perHour(capacity)} an hour)`;
-    case "missing":
-      return "No number";
-  }
-}
+type Reason = DraftRow["reasons"][number];
+
+const EN = {
+  reasons: {
+    unsure: () => "Unsure of a digit",
+    faint: () => "Faint writing",
+    gap: () => "A box is skipped",
+    too_high: (capacity: number | null) =>
+      capacity === null ? "Higher than this step can make" : `More than this step can make (about ${perHour(capacity)} an hour)`,
+    missing: () => "No number",
+  } satisfies Record<Reason, (capacity: number | null) => string>,
+  badNumber: (step: number) => `Step ${step}: use a whole number from 0 to 999.`,
+  typeOne: "Type at least one number.",
+  cantSave: "Couldn't save. Try again.",
+  introTyped: "Copy each step's number from the sheet. Leave a step empty if it has none.",
+  introFlagged: (n: number) => `${plural(n, "number")} marked in red. Compare each with its picture and fix it if it's wrong, then save.`,
+  introClean: "Nothing looks doubtful. Glance down the pictures, then save.",
+  check: "Check the numbers",
+  type: "Type the numbers",
+  position: (index: number, of: number) => ` · Hour ${index} of ${of}`,
+  stepName: (id: number) => `Step ${id}`,
+  readAs: (value: number | null) => `read as ${value}`,
+  handwriting: (step: number) => `Handwriting for step ${step}`,
+  pieces: (step: number, name: string) => `Pieces for step ${step}, ${name}`,
+  unusual: "Something unusual happened this hour",
+  unusualNote: "A power cut, a breakdown, a late start. The numbers are still saved, but the app won't learn anyone's speed from them.",
+  saving: "Saving…",
+  save: (label: string) => `Save ${label}`,
+  back: "Back",
+  emptySteps: (n: number) => `${plural(n, "step")} without a number won't be saved.`,
+  allSteps: (n: number) => `All ${n} steps have a number.`,
+};
+
+const BN: typeof EN = {
+  reasons: {
+    unsure: () => "একটি অঙ্ক নিয়ে সন্দেহ",
+    faint: () => "লেখা অস্পষ্ট",
+    gap: () => "একটি ঘর বাদ পড়েছে",
+    too_high: (capacity: number | null) =>
+      capacity === null ? "এই ধাপ যত বানাতে পারে তার চেয়ে বেশি" : `এই ধাপ যত বানাতে পারে তার চেয়ে বেশি (ঘণ্টায় প্রায় ${perHour(capacity)}টি)`,
+    missing: () => "সংখ্যা নেই",
+  },
+  badNumber: (step: number) => `ধাপ ${step}: 0 থেকে 999-এর মধ্যে একটি পূর্ণ সংখ্যা লিখুন।`,
+  typeOne: "অন্তত একটি সংখ্যা লিখুন।",
+  cantSave: "সেভ করা গেল না। আবার চেষ্টা করুন।",
+  introTyped: "শিট থেকে প্রতিটি ধাপের সংখ্যা তুলে লিখুন। কোনো ধাপের সংখ্যা না থাকলে ঘরটি খালি রাখুন।",
+  introFlagged: (n: number) => `${n}টি সংখ্যা লাল দিয়ে চিহ্নিত। প্রতিটি তার ছবির সাথে মিলিয়ে দেখুন, ভুল হলে ঠিক করুন, তারপর সেভ করুন।`,
+  introClean: "কিছুই সন্দেহজনক মনে হচ্ছে না। ছবিগুলোতে একবার চোখ বুলিয়ে সেভ করুন।",
+  check: "সংখ্যা মিলিয়ে নিন",
+  type: "সংখ্যা লিখুন",
+  position: (index: number, of: number) => ` · ${of}টি ঘণ্টার ${index} নম্বর`,
+  stepName: (id: number) => `ধাপ ${id}`,
+  readAs: (value: number | null) => `পড়া হয়েছিল ${value}`,
+  handwriting: (step: number) => `ধাপ ${step}-এর হাতের লেখা`,
+  pieces: (step: number, name: string) => `ধাপ ${step}-এর পিস, ${name}`,
+  unusual: "এই ঘণ্টায় অস্বাভাবিক কিছু ঘটেছে",
+  unusualNote: "বিদ্যুৎ চলে যাওয়া, মেশিন নষ্ট, দেরিতে শুরু। সংখ্যাগুলো তবু সেভ হবে, কিন্তু অ্যাপ এগুলো থেকে কারো গতি শিখবে না।",
+  saving: "সেভ হচ্ছে…",
+  save: (label: string) => `${label} সেভ করুন`,
+  back: "ফিরে যান",
+  emptySteps: (n: number) => `সংখ্যা ছাড়া ${n}টি ধাপ সেভ হবে না।`,
+  allSteps: (n: number) => `${n}টি ধাপেরই সংখ্যা আছে।`,
+};
+
+const TEXT = { en: EN, bn: BN };
 
 /**
  * The supervisor checks one hour before it's saved: every step's number, its
@@ -62,6 +114,8 @@ function reasonText(reason: DraftRow["reasons"][number], capacity: number | null
  * they press Save. The person decides; the reader only suggests.
  */
 export function HourReviewForm({ draft, position, style, plan, workerName, onSave, onCancel }: Props) {
+  const lang = useLang();
+  const t = TEXT[lang];
   const [rows, setRows] = useState(draft.rows);
   const [unusual, setUnusual] = useState(draft.unusual);
   const [saving, setSaving] = useState(false);
@@ -84,12 +138,12 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
   async function save() {
     const bad = rows.findIndex((r) => !isValid(r.value.trim()));
     if (bad >= 0) {
-      setProblem(`Step ${rows[bad]?.operationId}: use a whole number from 0 to 999.`);
+      setProblem(t.badNumber(rows[bad]?.operationId ?? 0));
       inputs.current[bad]?.focus();
       return;
     }
     if (empty === rows.length) {
-      setProblem("Type at least one number.");
+      setProblem(t.typeOne);
       inputs.current[0]?.focus();
       return;
     }
@@ -97,21 +151,21 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
     try {
       await onSave({ ...draft, rows, unusual });
     } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Couldn't save. Try again.");
+      setProblem(error instanceof ApiError ? error.message : t.cantSave);
       setSaving(false);
     }
   }
 
   let intro: string;
-  if (!fromPhoto) intro = "Copy each step's number from the sheet. Leave a step empty if it has none.";
-  else if (flagged > 0) intro = `${plural(flagged, "number")} marked in red. Compare each with its picture and fix it if it's wrong, then save.`;
-  else intro = "Nothing looks doubtful. Glance down the pictures, then save.";
+  if (!fromPhoto) intro = t.introTyped;
+  else if (flagged > 0) intro = t.introFlagged(flagged);
+  else intro = t.introClean;
 
   return (
     <section aria-labelledby="review-title" className="max-w-3xl">
       <p className="label-mono text-muted">
-        {fromPhoto ? "Check the numbers" : "Type the numbers"}
-        {position && <span> · Hour {position}</span>}
+        {fromPhoto ? t.check : t.type}
+        {position && <span>{t.position(position.index, position.of)}</span>}
       </p>
       <h1 id="review-title" className="mt-4 font-mono text-[clamp(3.5rem,9vw,5.5rem)] leading-[0.9] font-medium tracking-[-0.06em]">
         {draft.label}
@@ -136,20 +190,20 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
                 {row.operationId}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[15px] leading-snug font-medium">{op?.name ?? `Step ${row.operationId}`}</p>
-                {workers.length > 0 && <p className="truncate text-[13px] text-muted">{joinNames(workers)}</p>}
+                <p className="truncate text-[15px] leading-snug font-medium">{op?.name ?? t.stepName(row.operationId)}</p>
+                {workers.length > 0 && <p className="truncate text-[13px] text-muted">{joinNames(workers, lang)}</p>}
                 {(isFlagged || changed) && (
                   <p className="text-[13px] leading-snug">
-                    {isFlagged && <span className="text-alert-ink">{row.reasons.map((r) => reasonText(r, row.capacity)).join(" · ")}</span>}
+                    {isFlagged && <span className="text-alert-ink">{row.reasons.map((r) => t.reasons[r](row.capacity)).join(" · ")}</span>}
                     {isFlagged && changed && <span className="text-muted"> · </span>}
-                    {changed && <span className="text-muted">read as {row.readAs}</span>}
+                    {changed && <span className="text-muted">{t.readAs(row.readAs)}</span>}
                   </p>
                 )}
               </div>
               {row.picture ? (
                 <img
                   src={row.picture}
-                  alt={`Handwriting for step ${row.operationId}`}
+                  alt={t.handwriting(row.operationId)}
                   className="h-10 w-auto max-w-none border border-hairline"
                 />
               ) : (
@@ -165,7 +219,7 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
                 maxLength={3}
                 autoComplete="off"
                 enterKeyHint={i === rows.length - 1 ? "done" : "next"}
-                aria-label={`Pieces for step ${row.operationId}, ${op?.name ?? ""}`}
+                aria-label={t.pieces(row.operationId, op?.name ?? "")}
                 aria-invalid={!isValid(value)}
                 value={row.value}
                 onChange={(e) => update(i, e.target.value.replace(/\s/g, ""))}
@@ -190,10 +244,8 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
           className="mt-0.5 size-5 shrink-0 cursor-pointer accent-ink"
         />
         <span>
-          <span className="block text-[15px] font-medium">Something unusual happened this hour</span>
-          <span className="mt-0.5 block text-[13px] leading-snug text-muted">
-            A power cut, a breakdown, a late start. The numbers are still saved, but the app won't learn anyone's speed from them.
-          </span>
+          <span className="block text-[15px] font-medium">{t.unusual}</span>
+          <span className="mt-0.5 block text-[13px] leading-snug text-muted">{t.unusualNote}</span>
         </span>
       </label>
 
@@ -206,7 +258,7 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
             disabled={saving}
             className="cursor-pointer bg-ink px-5 py-3 text-[15px] font-medium text-ground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
           >
-            {saving ? "Saving…" : `Save ${draft.label}`}
+            {saving ? t.saving : t.save(draft.label)}
           </button>
           <button
             type="button"
@@ -214,16 +266,16 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
             disabled={saving}
             className="cursor-pointer border border-ink px-5 py-3 text-[15px] font-medium hover:bg-wash disabled:cursor-default disabled:opacity-50"
           >
-            Back
+            {t.back}
           </button>
         </div>
         <p className="mt-2 text-[13px] text-muted" aria-live="polite">
           {problem ? (
             <span className="text-alert-ink">{problem}</span>
           ) : empty > 0 ? (
-            `${plural(empty, "step")} without a number won't be saved.`
+            t.emptySteps(empty)
           ) : (
-            `All ${rows.length} steps have a number.`
+            t.allSteps(rows.length)
           )}
         </p>
       </div>

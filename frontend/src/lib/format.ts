@@ -1,3 +1,5 @@
+import { dateLocale, type Lang } from "./i18n";
+
 /** Pieces per hour as a whole number: 136.88 -> "137". */
 export const perHour = (n: number) => Math.round(n).toLocaleString("en");
 
@@ -18,9 +20,9 @@ export function chance(fraction: number, short = false): string {
 /** A whole number of things with thousands separators: 6500 -> "6,500". */
 export const count = (n: number) => Math.round(n).toLocaleString("en");
 
-/** A YYYY-MM-DD date as "Mon 21 Dec". Read as a local date, so no time zone can move it a day. */
-export function dayLabel(iso: string): string {
-  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(localDate(iso));
+/** A YYYY-MM-DD date as "Mon 21 Dec" (Bangla: "সোম 21 ডিসে"). Read as a local date, so no time zone can move it a day. */
+export function dayLabel(iso: string, lang: Lang = "en"): string {
+  return new Intl.DateTimeFormat(dateLocale(lang), { weekday: "short", day: "numeric", month: "short" }).format(localDate(iso));
 }
 
 /** A YYYY-MM-DD date as midnight in the phone's own time zone. */
@@ -37,23 +39,28 @@ export function workingTimeLeft(days: number, hoursPerDay = 8): string {
   return parts.length > 0 ? parts.join(" and ") : "no working time";
 }
 
-/** "Rahima", "Rahima and Karim", "Rahima, Karim and Shirin". */
-export function joinNames(names: string[]): string {
+/** "Rahima", "Rahima and Karim", "Rahima, Karim and Shirin" (Bangla: "Rahima, Karim ও Shirin"). */
+export function joinNames(names: string[], lang: Lang = "en"): string {
   if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${names.slice(0, -1).join(", ")} ${lang === "bn" ? "ও" : "and"} ${names[names.length - 1]}`;
 }
 
 /** "1 move", "7 moves". */
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Today's date in the user's local time, e.g. "Monday 7 December". */
-export function todayLabel(date = new Date()): string {
-  return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(date);
+/** Today's date in the user's local time, e.g. "Monday 7 December" (Bangla: "সোমবার 7 ডিসেম্বর"). */
+export function todayLabel(lang: Lang = "en", date = new Date()): string {
+  return new Intl.DateTimeFormat(dateLocale(lang), { weekday: "long", day: "numeric", month: "long" }).format(date);
 }
 
-/** A saved time on the phone's own clock, e.g. "8:05 AM". */
-export const clockTime = (iso: string) =>
-  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+/** A saved time on the phone's own clock, e.g. "8:05 AM" (Bangla: "সকাল 8:05", the part of the day said first). */
+export function clockTime(iso: string, lang: Lang = "en"): string {
+  const time = new Date(iso);
+  if (lang === "en") return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(time);
+  const hour = time.getHours();
+  const part = hour < 4 ? "রাত" : hour < 12 ? "সকাল" : hour < 15 ? "দুপুর" : hour < 18 ? "বিকেল" : hour < 20 ? "সন্ধ্যা" : "রাত";
+  return `${part} ${hour % 12 || 12}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
 
 /**
  * Today's date as YYYY-MM-DD in the user's own time zone. Not toISOString(),

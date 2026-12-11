@@ -1292,7 +1292,29 @@
               }
             ],
             "title": "No Suggestion",
-            "description": "Why there is no suggestion, in plain words."
+            "description": "Why there is no suggestion, in plain English."
+          },
+          "no_suggestion_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "last_hour",
+                  "already_changed",
+                  "unusual",
+                  "no_numbers",
+                  "on_target",
+                  "no_change_possible",
+                  "balanced",
+                  "nothing_counted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Suggestion Reason",
+            "description": "The same reason as a code, so a screen can say it in its own language."
           }
         },
         "type": "object",
@@ -1301,7 +1323,8 @@
           "finished_today",
           "target_so_far",
           "suggestion",
-          "no_suggestion"
+          "no_suggestion",
+          "no_suggestion_reason"
         ],
         "title": "DayAnalysis"
       },

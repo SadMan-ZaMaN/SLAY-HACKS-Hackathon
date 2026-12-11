@@ -562,9 +562,14 @@ export interface components {
             suggestion: components["schemas"]["Suggestion"] | null;
             /**
              * No Suggestion
-             * @description Why there is no suggestion, in plain words.
+             * @description Why there is no suggestion, in plain English.
              */
             no_suggestion: string | null;
+            /**
+             * No Suggestion Reason
+             * @description The same reason as a code, so a screen can say it in its own language.
+             */
+            no_suggestion_reason: ("last_hour" | "already_changed" | "unusual" | "no_numbers" | "on_target" | "no_change_possible" | "balanced" | "nothing_counted") | null;
         };
         /** DayRecord */
         DayRecord: {

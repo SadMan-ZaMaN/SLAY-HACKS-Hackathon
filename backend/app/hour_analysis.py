@@ -20,6 +20,8 @@ For the latest hour, one suggested change for the next hour:
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.domain import Line, LinePlan, Style
@@ -62,12 +64,28 @@ class Suggestion(BaseModel):
     expected_after: float = Field(description="Shirts an hour at the speeds seen this hour, with the change.")
 
 
+NoSuggestion = Literal["last_hour", "already_changed", "unusual", "no_numbers", "on_target", "no_change_possible", "balanced", "nothing_counted"]
+
+# Why there is no suggestion, in English. The screens show their own words for each reason, in English or Bangla.
+NO_SUGGESTION_TEXT: dict[str, str] = {
+    "last_hour": "That was the last hour of the day.",
+    "already_changed": "You already changed the plan for the next hour. Its numbers will show how the change worked.",
+    "unusual": "{label} was marked unusual, so no change is suggested from it. The next normal hour will show where the line stands.",
+    "no_numbers": "The hour has no numbers to go on.",
+    "on_target": "The line made its target. No change needed.",
+    "no_change_possible": "No single change can be made with the people present.",
+    "balanced": "No single change would help much. The line is as balanced as one move can make it.",
+    "nothing_counted": "Nothing counted yet. Save {first} first.",
+}
+
+
 class DayAnalysis(BaseModel):
     hours: list[HourAnalysis] = Field(description="Every saved hour, in order.")
     finished_today: int = Field(description="Shirts finished in the saved hours.")
     target_so_far: float = Field(description="What the plans promised for the saved hours.")
     suggestion: Suggestion | None
-    no_suggestion: str | None = Field(description="Why there is no suggestion, in plain words.")
+    no_suggestion: str | None = Field(description="Why there is no suggestion, in plain English.")
+    no_suggestion_reason: NoSuggestion | None = Field(description="The same reason as a code, so a screen can say it in its own language.")
 
 
 def real_bottleneck(steps: list[StepResult]) -> int | None:
@@ -123,20 +141,20 @@ def line_as_seen(style: Style, line: Line, plan: LinePlan, hour: HourAnalysis) -
     return line.model_copy(update={"workers": workers})
 
 
-def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> tuple[Suggestion | None, str | None]:
+def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> tuple[Suggestion | None, NoSuggestion | None]:
     """One change for the next hour, or the reason there is none."""
     next_hour = latest.hour + 1
     if next_hour >= MAX_HOURS:
-        return None, "That was the last hour of the day."
+        return None, "last_hour"
     if any(p.from_hour == next_hour and p.reason == "change" for p in day.plans):
-        return None, "You already changed the plan for the next hour. Its numbers will show how the change worked."
+        return None, "already_changed"
     if latest.unusual:
-        return None, f"{latest.label} was marked unusual, so no change is suggested from it. The next normal hour will show where the line stands."
+        return None, "unusual"
     if latest.bottleneck_operation_id is None:
-        return None, "The hour has no numbers to go on."
+        return None, "no_numbers"
     bottleneck = next(s for s in latest.steps if s.operation_id == latest.bottleneck_operation_id)
     if bottleneck.made is not None and bottleneck.made >= latest.target * ON_TARGET:
-        return None, "The line made its target. No change needed."
+        return None, "on_target"
 
     base = plan_in_force(day, next_hour).plan
     seen = line_as_seen(style, line, plan_in_force(day, latest.hour).plan, latest)
@@ -148,7 +166,7 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
             settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0, keep=day.kept),
         )
     except NoFeasiblePlan:
-        return None, "No single change can be made with the people present."
+        return None, "no_change_possible"
 
     changed = [
         Move(worker_id=w.id, worker_name=w.name, before=base.allocations.get(w.id, {}), after=result.plan.allocations.get(w.id, {}))
@@ -157,7 +175,7 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
     ]
     gain = result.metrics.output_per_hour - expected_now
     if not changed or gain < MIN_GAIN:
-        return None, "No single change would help much. The line is as balanced as one move can make it."
+        return None, "balanced"
     return (
         Suggestion(
             from_hour=next_hour,
@@ -173,13 +191,15 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
 def analyse_day(style: Style, line: Line, day: DayRecord) -> DayAnalysis:
     hours = [analyse_hour(style, day, h) for h in day.hours]
     if hours:
-        suggestion, no_suggestion = suggest(style, line, day, hours[-1])
+        suggestion, reason = suggest(style, line, day, hours[-1])
     else:
-        suggestion, no_suggestion = None, f"Nothing counted yet. Save {hour_labels(MAX_HOURS)[0]} first."
+        suggestion, reason = None, "nothing_counted"
+    text = NO_SUGGESTION_TEXT[reason].format(label=hours[-1].label if hours else "", first=hour_labels(MAX_HOURS)[0]) if reason else None
     return DayAnalysis(
         hours=hours,
         finished_today=sum(h.finished or 0 for h in hours),
         target_so_far=round(sum(h.target for h in hours), 1),
         suggestion=suggestion,
-        no_suggestion=no_suggestion,
+        no_suggestion=text,
+        no_suggestion_reason=reason,
     )

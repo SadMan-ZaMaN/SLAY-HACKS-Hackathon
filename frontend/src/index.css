@@ -15,7 +15,8 @@
 
 @theme {
   --font-sans: "Anek Bangla Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* Plex Mono has no Bangla letters: a Bangla word in a figure line falls back to Anek Bangla, not the system font */
+  --font-mono: "IBM Plex Mono", "Anek Bangla Variable", ui-monospace, monospace;
 
   /* Paper and graphite. Every text pair is at least 4.5:1 in both modes. */
   --color-ground: light-dark(#ffffff, #171717);
@@ -49,6 +50,14 @@
   font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+/* Bangla has no capitals, Plex Mono has no Bangla letters, and letter spacing breaks joined letters:
+   in Bangla the small labels use the text face, a touch larger. */
+:lang(bn) .label-mono {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 :root {

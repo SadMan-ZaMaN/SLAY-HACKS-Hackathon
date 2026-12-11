@@ -1,5 +1,6 @@
 import type { PlanResponse } from "../api/types";
 import { perHour, plural } from "../lib/format";
+import { useText } from "../lib/i18n";
 
 export type PlanView = "usual_full_line" | "usual_after_absence" | "quick_fix" | "optimized";
 
@@ -16,6 +17,36 @@ interface Props {
   onSelect: (view: PlanView) => void;
 }
 
+const EN = {
+  normalDay: "Normal day",
+  everyoneIn: "Everyone in, usual seats",
+  ifNobodyMoves: "If nobody moves",
+  absent: (n: number) => `${n} absent, usual seats`,
+  quickFix: "Quick fix",
+  fillGaps: (moves: number) => `Fill each gap, ${plural(moves, "move")}`,
+  thisPlan: "This plan",
+  moves: (n: number) => plural(n, "move"),
+  groupLabel: "Shirts an hour under each plan. Choose one to see it on the line below.",
+  perHour: "/hr",
+  stops: "The line stops",
+};
+
+const BN: typeof EN = {
+  normalDay: "সাধারণ দিন",
+  everyoneIn: "সবাই উপস্থিত, নিয়মিত জায়গায়",
+  ifNobodyMoves: "কাউকে না সরালে",
+  absent: (n: number) => `${n} জন অনুপস্থিত, নিয়মিত জায়গায়`,
+  quickFix: "চটজলদি সমাধান",
+  fillGaps: (moves: number) => `প্রতিটি ফাঁক ভরাট, ${moves}টি বদল`,
+  thisPlan: "এই প্ল্যান",
+  moves: (n: number) => `${n}টি বদল`,
+  groupLabel: "প্রতিটি প্ল্যানে ঘণ্টায় কত শার্ট। নিচের লাইনে দেখতে একটি বেছে নিন।",
+  perHour: "/ঘণ্টা",
+  stops: "লাইন থেমে যায়",
+};
+
+const TEXT = { en: EN, bn: BN };
+
 /** Borders for a row of figures: 2 across on a phone, 4 on a wide screen. */
 export const FIGURE_CELLS = [
   "pr-4 lg:pr-6",
@@ -30,25 +61,26 @@ export const FIGURE_CELLS = [
  * The chosen figure is underlined; hovering another hints the underline.
  */
 export function OutputComparison({ response, absentCount, view, onSelect }: Props) {
+  const t = useText(TEXT);
   const rows: { key: PlanView; label: string; note: string; value: number }[] = [
-    { key: "usual_full_line", label: "Normal day", note: "Everyone in, usual seats", value: response.usual_full_line.output_per_hour },
+    { key: "usual_full_line", label: t.normalDay, note: t.everyoneIn, value: response.usual_full_line.output_per_hour },
     {
       key: "usual_after_absence",
-      label: "If nobody moves",
-      note: `${absentCount} absent, usual seats`,
+      label: t.ifNobodyMoves,
+      note: t.absent(absentCount),
       value: response.usual_after_absence.output_per_hour,
     },
     {
       key: "quick_fix",
-      label: "Quick fix",
-      note: `Fill each gap, ${plural(response.quick_fix.moves.length, "move")}`,
+      label: t.quickFix,
+      note: t.fillGaps(response.quick_fix.moves.length),
       value: response.quick_fix.metrics.output_per_hour,
     },
-    { key: "optimized", label: "This plan", note: plural(response.optimized.moves.length, "move"), value: response.optimized.metrics.output_per_hour },
+    { key: "optimized", label: t.thisPlan, note: t.moves(response.optimized.moves.length), value: response.optimized.metrics.output_per_hour },
   ];
 
   return (
-    <div role="group" aria-label="Shirts an hour under each plan. Choose one to see it on the line below." className="grid grid-cols-2 border-t border-ink lg:grid-cols-4">
+    <div role="group" aria-label={t.groupLabel} className="grid grid-cols-2 border-t border-ink lg:grid-cols-4">
       {rows.map((row, i) => {
         const selected = row.key === view;
         const stops = row.value === 0;
@@ -69,10 +101,10 @@ export function OutputComparison({ response, absentCount, view, onSelect }: Prop
               >
                 {perHour(row.value)}
               </span>
-              <span className="text-sm text-muted">/hr</span>
+              <span className="text-sm text-muted">{t.perHour}</span>
             </span>
-            <span className={`mt-3 block truncate text-[13px] ${stops ? "text-alert-ink" : "text-muted"}`}>
-              {stops ? "The line stops" : row.note}
+            <span className={`mt-3 block text-[13px] leading-snug ${stops ? "text-alert-ink" : "text-muted"}`}>
+              {stops ? t.stops : row.note}
             </span>
           </button>
         );
