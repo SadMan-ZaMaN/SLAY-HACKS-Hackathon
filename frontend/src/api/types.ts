@@ -6,8 +6,9 @@ type Schemas = components["schemas"];
 
 export type Style = Schemas["Style"];
 export type Operation = Schemas["Operation"];
-export type Line = Schemas["Line"];
-export type Worker = Schemas["Worker"];
+// The screens get each worker's name and role, never their speed (see LineOnScreen in main.py).
+export type Line = Schemas["LineOnScreen"];
+export type Worker = Schemas["WorkerOnScreen"];
 export type LineOverview = Schemas["LineOverview"];
 export type PlanRequest = Schemas["PlanRequest"];
 export type PlanResponse = Schemas["PlanResponse"];

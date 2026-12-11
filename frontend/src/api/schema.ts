@@ -636,6 +636,16 @@ export interface components {
              */
             expected_per_day: number;
             /**
+             * Most Overtime
+             * @description The most overtime a day the law allows for this order: what_ifs within the yearly limit.
+             */
+            most_overtime: number;
+            /**
+             * Most Per Day
+             * @description The most a working day can make with most_overtime: everyone in, no hour lost, the best plan's output every hour. If needed_per_day is more, no daily target can get the order sewn in time, and the screens don't show one.
+             */
+            most_per_day: number;
+            /**
              * Finish Days
              * @description How many futures finish on each day, from the first such day to the last.
              */
@@ -773,8 +783,12 @@ export interface components {
              */
             faster: number;
         };
-        /** Line */
-        Line: {
+        /**
+         * LineOnScreen
+         * @description The line without anyone's speed. Speeds stay on the server, inside the plans, so no screen can show,
+         *     sort or compare people by them: the plan's numbers are per step, never per person.
+         */
+        LineOnScreen: {
             /** Id */
             id: string;
             /** Name */
@@ -789,7 +803,7 @@ export interface components {
                 [key: string]: number;
             };
             /** Workers */
-            workers: components["schemas"]["Worker"][];
+            workers: components["schemas"]["WorkerOnScreen"][];
             /** @description The usual seating when everyone is present. */
             standard_plan: components["schemas"]["LinePlan"];
             /**
@@ -800,7 +814,7 @@ export interface components {
         };
         /** LineOverview */
         LineOverview: {
-            line: components["schemas"]["Line"];
+            line: components["schemas"]["LineOnScreen"];
             standard_plan_metrics: components["schemas"]["PlanMetrics"];
             /**
              * Hour Labels
@@ -968,6 +982,16 @@ export interface components {
              * @description What a full working day makes on average with this overtime, by the assumptions.
              */
             expected_per_day: number;
+            /**
+             * Most Overtime
+             * @description The most overtime a day the law allows for this order: what_ifs within the yearly limit.
+             */
+            most_overtime: number;
+            /**
+             * Most Per Day
+             * @description The most a working day can make with most_overtime (see Forecast.most_per_day).
+             */
+            most_per_day: number;
             /** Finish Days */
             finish_days: components["schemas"]["FinishDay"][];
             /** Not Finished */
@@ -1467,20 +1491,16 @@ export interface components {
             /** Moves */
             moves: number;
         };
-        /** Worker */
-        Worker: {
+        /**
+         * WorkerOnScreen
+         * @description A worker as the screens see them: a name and a role, never a speed.
+         */
+        WorkerOnScreen: {
             /** Id */
             id: string;
             /** Name */
             name: string;
             role: components["schemas"]["Role"];
-            /**
-             * Skills
-             * @description Operation id -> this worker's efficiency on it (0.8 = 80% of standard pace). An operation that is missing means the worker can't do it.
-             */
-            skills: {
-                [key: string]: number;
-            };
         };
     };
     responses: never;

@@ -8,7 +8,7 @@ import { OrderCheckPanel } from "../components/OrderCheckPanel";
 import { OrderForm } from "../components/OrderForm";
 import { FIGURE_CELLS } from "../components/OutputComparison";
 import { OvertimeChoice } from "../components/OvertimeChoice";
-import { PromiseNote } from "../components/PromiseNote";
+import { PromiseNote, beyondTheLine } from "../components/PromiseNote";
 import { RetryButton } from "../components/RetryButton";
 import { chance, count, dayLabel, localIsoDate, workingTimeLeft } from "../lib/format";
 
@@ -170,13 +170,18 @@ function OrderForecast({ order, day, onChange }: { order: OrderRecord; day: stri
             <dl className="mt-14 grid grid-cols-2 border-t border-ink lg:grid-cols-4">
               <Figure cell={0} label="Sewn so far" value={count(f.made)} note={`of ${count(order.quantity)} ordered`} />
               <Figure cell={1} label="Still to sew" value={count(f.remaining)} note={`${workingTimeLeft(f.working_days_left)} left`} />
-              <Figure
-                cell={2}
-                label="Needed a day"
-                value={f.needed_per_day === null ? "–" : count(f.needed_per_day)}
-                note={f.needed_per_day === null ? "No working time is left" : `To sew by ${dayLabel(f.sew_by)}`}
-                alert={f.needed_per_day === null || f.needed_per_day > f.expected_per_day}
-              />
+              {beyondTheLine(f) ? (
+                // A need above the most the line can make isn't a target: show what the line can make, and say it isn't enough.
+                <Figure cell={2} label="Most a day" value={count(f.most_per_day)} note="Less than the order needs" alert />
+              ) : (
+                <Figure
+                  cell={2}
+                  label="Needed a day"
+                  value={f.needed_per_day === null ? "–" : count(f.needed_per_day)}
+                  note={f.needed_per_day === null ? "No working time is left" : `To sew by ${dayLabel(f.sew_by)}`}
+                  alert={f.needed_per_day === null || f.needed_per_day > f.expected_per_day}
+                />
+              )}
               <Figure
                 cell={3}
                 label="Usually makes a day"

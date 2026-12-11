@@ -42,6 +42,12 @@ called common random numbers.
 Promises: finish_late is the day 9 in 10 futures (PROMISE_PERCENT) have finished by.
 The safe ship date to promise is that day plus the packing days, and the safe
 quantity for the buyer's date is what 9 in 10 futures have sewn by then.
+
+Targets: needed_per_day is what the order needs each working day. most_per_day is the
+most a day can make: everyone in, no hour lost, the best plan's output every hour, and
+the most overtime the law allows for the order. A need above that isn't a target, since
+the line would have to beat its own plan every day, so the screens don't show it as one:
+they say what to promise instead.
 """
 
 from __future__ import annotations
@@ -166,6 +172,13 @@ class Forecast(Outlook):
     working_days_left: float = Field(description="Working days from now to sew_by. Today counts for the hours not saved yet.")
     needed_per_day: float | None = Field(description="Shirts a working day needed to finish by sew_by. null if no time is left.")
     expected_per_day: float = Field(description="What a full working day makes on average with this overtime, by the assumptions.")
+    most_overtime: int = Field(description="The most overtime a day the law allows for this order: what_ifs within the yearly limit.")
+    most_per_day: float = Field(
+        description=(
+            "The most a working day can make with most_overtime: everyone in, no hour lost, the best plan's output every hour. "
+            "If needed_per_day is more, no daily target can get the order sewn in time, and the screens don't show one."
+        )
+    )
     finish_days: list[FinishDay] = Field(description="How many futures finish on each day, from the first such day to the last.")
     not_finished: int = Field(description="Futures that don't finish within MAX_WORKING_DAYS working days.")
     what_ifs: list[Outlook] = Field(description="The same futures with 0, 1 and 2 hours of overtime a day.")
@@ -186,6 +199,8 @@ class OrderCheck(Outlook):
     working_days_left: float = Field(description="Working days from now to sew_by. Today counts for the hours not saved yet.")
     needed_per_day: float | None = Field(description="Shirts a working day needed to sew the current order's rest and this one by sew_by. null if no time is left.")
     expected_per_day: float = Field(description="What a full working day makes on average with this overtime, by the assumptions.")
+    most_overtime: int = Field(description="The most overtime a day the law allows for this order: what_ifs within the yearly limit.")
+    most_per_day: float = Field(description="The most a working day can make with most_overtime (see Forecast.most_per_day).")
     finish_days: list[FinishDay]
     not_finished: int
     what_ifs: list[Outlook] = Field(description="The same futures with 0, 1 and 2 hours of overtime a day.")
@@ -343,6 +358,17 @@ def expected_per_day(a: Assumptions, overtime: int = 0) -> float:
     kept_of_an_hour = 1 - a.lost_hour_rate.value * (1 - a.lost_hour_output.value)  # a lost hour still makes a little
     hours = (MAX_HOURS + sum(a.overtime_output[:overtime])) * kept_of_an_hour
     return a.full_line_per_hour * expected_kept(a) * a.plan_made.value * hours
+
+
+def most_per_day(a: Assumptions, overtime: int) -> float:
+    """The most a working day can make: everyone in, no hour lost, and every hour exactly what the best plan
+    says the line can make. A daily target above this asks the line to beat its own plan every day."""
+    return a.full_line_per_hour * (MAX_HOURS + sum(a.overtime_output[:overtime]))
+
+
+def most_legal_overtime(what_ifs: list[Outlook]) -> int:
+    """The most overtime a day the law still allows for this order: 2 hours, or less if the year can't take it."""
+    return max(o.overtime_hours for o in what_ifs if o.within_yearly_limit)  # no overtime is always within
 
 
 # --- Playing out the futures ---
@@ -505,7 +531,7 @@ def forecast(
             )  # fmt: skip
             for o in OVERTIME_CHOICES
         ]
-        return Forecast(**common, **sewn[overtime].model_dump(), finish_days=[], not_finished=0, what_ifs=sewn)
+        return Forecast(**common, **sewn[overtime].model_dump(), **most(a, sewn), finish_days=[], not_finished=0, what_ifs=sewn)
 
     futures = simulate(a, known, len(calendar), runs)
     results = [
@@ -514,7 +540,14 @@ def forecast(
     ]
     chosen, finish = results[overtime]
     finish_days, not_finished = finish_counts(finish, calendar)
-    return Forecast(**common, **chosen.model_dump(), finish_days=finish_days, not_finished=not_finished, what_ifs=[o for o, _ in results])
+    what_ifs = [o for o, _ in results]
+    return Forecast(**common, **chosen.model_dump(), **most(a, what_ifs), finish_days=finish_days, not_finished=not_finished, what_ifs=what_ifs)
+
+
+def most(a: Assumptions, what_ifs: list[Outlook]) -> dict[str, float | int]:
+    """most_overtime and most_per_day, for a Forecast or an OrderCheck."""
+    hours = most_legal_overtime(what_ifs)
+    return {"most_overtime": hours, "most_per_day": round(most_per_day(a, hours), 1)}
 
 
 def check_order(
@@ -545,8 +578,10 @@ def check_order(
     chosen, finish = results[overtime]
     starts = day_index(finish_index(totals[overtime], ahead), 50) if ahead else len(calendar)
     finish_days, not_finished = finish_counts(finish, calendar)
+    what_ifs = [o for o, _ in results]
     return OrderCheck(
         **chosen.model_dump(),
+        **most(a, what_ifs),
         quantity=quantity,
         ship_date=ship_date,
         sew_by=deadline,
@@ -558,7 +593,7 @@ def check_order(
         expected_per_day=round(expected_per_day(a, overtime), 1),
         finish_days=finish_days,
         not_finished=not_finished,
-        what_ifs=[o for o, _ in results],
+        what_ifs=what_ifs,
         overtime_year=year,
         runs=runs,
         assumptions=a,

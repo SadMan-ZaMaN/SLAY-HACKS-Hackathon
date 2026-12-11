@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.11.0"
+    "version": "0.12.0"
   },
   "paths": {
     "/api/health": {
@@ -1405,6 +1405,16 @@
             "title": "Expected Per Day",
             "description": "What a full working day makes on average with this overtime, by the assumptions."
           },
+          "most_overtime": {
+            "type": "integer",
+            "title": "Most Overtime",
+            "description": "The most overtime a day the law allows for this order: what_ifs within the yearly limit."
+          },
+          "most_per_day": {
+            "type": "number",
+            "title": "Most Per Day",
+            "description": "The most a working day can make with most_overtime: everyone in, no hour lost, the best plan's output every hour. If needed_per_day is more, no daily target can get the order sewn in time, and the screens don't show one."
+          },
           "finish_days": {
             "items": {
               "$ref": "#/components/schemas/FinishDay"
@@ -1456,6 +1466,8 @@
           "working_days_left",
           "needed_per_day",
           "expected_per_day",
+          "most_overtime",
+          "most_per_day",
           "finish_days",
           "not_finished",
           "what_ifs",
@@ -1670,7 +1682,7 @@
         "title": "LearningSummary",
         "description": "What plans learned from, for the whole line. Deliberately not per person."
       },
-      "Line": {
+      "LineOnScreen": {
         "properties": {
           "id": {
             "type": "string",
@@ -1697,7 +1709,7 @@
           },
           "workers": {
             "items": {
-              "$ref": "#/components/schemas/Worker"
+              "$ref": "#/components/schemas/WorkerOnScreen"
             },
             "type": "array",
             "title": "Workers"
@@ -1721,12 +1733,13 @@
           "workers",
           "standard_plan"
         ],
-        "title": "Line"
+        "title": "LineOnScreen",
+        "description": "The line without anyone's speed. Speeds stay on the server, inside the plans, so no screen can show,\nsort or compare people by them: the plan's numbers are per step, never per person."
       },
       "LineOverview": {
         "properties": {
           "line": {
-            "$ref": "#/components/schemas/Line"
+            "$ref": "#/components/schemas/LineOnScreen"
           },
           "standard_plan_metrics": {
             "$ref": "#/components/schemas/PlanMetrics"
@@ -2017,6 +2030,16 @@
             "title": "Expected Per Day",
             "description": "What a full working day makes on average with this overtime, by the assumptions."
           },
+          "most_overtime": {
+            "type": "integer",
+            "title": "Most Overtime",
+            "description": "The most overtime a day the law allows for this order: what_ifs within the yearly limit."
+          },
+          "most_per_day": {
+            "type": "number",
+            "title": "Most Per Day",
+            "description": "The most a working day can make with most_overtime (see Forecast.most_per_day)."
+          },
           "finish_days": {
             "items": {
               "$ref": "#/components/schemas/FinishDay"
@@ -2067,6 +2090,8 @@
           "working_days_left",
           "needed_per_day",
           "expected_per_day",
+          "most_overtime",
+          "most_per_day",
           "finish_days",
           "not_finished",
           "what_ifs",
@@ -3010,7 +3035,7 @@
         "title": "WithoutKeeping",
         "description": "The best plan with the same move limit if nobody were kept in place: what the supervisor's choice costs."
       },
-      "Worker": {
+      "WorkerOnScreen": {
         "properties": {
           "id": {
             "type": "string",
@@ -3022,24 +3047,16 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
-          },
-          "skills": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object",
-            "title": "Skills",
-            "description": "Operation id -> this worker's efficiency on it (0.8 = 80% of standard pace). An operation that is missing means the worker can't do it."
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "role",
-          "skills"
+          "role"
         ],
-        "title": "Worker"
+        "title": "WorkerOnScreen",
+        "description": "A worker as the screens see them: a name and a role, never a speed."
       }
     }
   }

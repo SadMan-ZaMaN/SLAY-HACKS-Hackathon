@@ -1,12 +1,17 @@
-"""Safeguards: the overtime the line worked, against the Labour Act's limits (see safeguards.py),
-and the supervisor's override: keeping a person where they are."""
+"""Safeguards: the overtime the line worked, against the Labour Act's limits (see safeguards.py);
+the supervisor's override: keeping a person where they are; targets within what the line can
+make; and nobody ranked."""
 
+import re
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.data_loader import load_line, load_style
+from app.domain import LinePlan
+from app.forecast import check_order, forecast, most_per_day
 from app.hour_analysis import analyse_day
 from app.line_math import evaluate_plan, list_moves, validate_plan
 from app.main import app
@@ -14,6 +19,7 @@ from app.optimizer import BalanceSettings, balance_line
 from app.quick_fix import supervisor_quick_fix
 from app.safeguards import WEEKLY_OVERTIME_LIMIT, YEARLY_OVERTIME_LIMIT, overtime_year
 from app.storage import DayNotStarted
+from test_forecast import certain_world, guesses_only, order
 from test_hour_analysis import hour_of_work, planned_bottleneck
 
 client = TestClient(app)
@@ -231,3 +237,120 @@ def test_api_a_change_during_the_day_cant_move_a_kept_worker():
     response = client.put("/api/days/2026-12-14/plans/1", json={"plan": plan})
     assert response.status_code == 422
     assert "kept in place" in response.json()["detail"]
+
+
+# --- Targets within what the line can make ---
+
+
+def test_every_hourly_target_is_what_a_plan_can_make():
+    """The screens send plans, never targets: the server works out what each plan makes, so a target
+    can't be typed in or inflated. A number sent along with the plan is ignored."""
+    style, line = load_style(), load_line()
+    morning = client.post("/api/plan", json={"absent": sorted(ABSENT)}).json()["optimized"]["plan"]
+    started = client.put("/api/days/2026-12-14", json={"absent": sorted(ABSENT), "plan": morning, "metrics": {"output_per_hour": 999}})
+    assert started.status_code == 200
+    counts = [c.model_dump() for c in hour_of_work()]
+    for hour in (0, 1):
+        client.put(f"/api/days/2026-12-14/hours/{hour}", json={"source": "typed", "counts": counts})
+    later = supervisor_quick_fix(style, line, ABSENT).model_dump(mode="json")
+    assert client.put("/api/days/2026-12-14/plans/2", json={"plan": later, "target": 999}).status_code == 200
+    client.put("/api/days/2026-12-14/hours/2", json={"source": "typed", "counts": counts})
+
+    analysis = client.get("/api/days/2026-12-14/analysis").json()
+    can_make = [evaluate_plan(style, line, LinePlan.model_validate(p)).output_per_hour for p in (morning, morning, later)]
+    assert [h["target"] for h in analysis["hours"]] == pytest.approx(can_make, abs=0.05)
+    assert analysis["target_so_far"] == pytest.approx(sum(can_make), abs=0.2)
+
+
+def test_the_most_a_day_is_the_best_plan_every_hour_with_the_legal_overtime():
+    # 100 an hour: 8 regular hours, then 85 and 42 in the two overtime hours.
+    f = forecast(load_style(), order(4000, date(2026, 12, 24)), [], TODAY, certain_world())
+    assert (f.most_overtime, f.most_per_day) == (2, 927.0)
+
+
+def test_the_most_a_day_only_counts_overtime_the_year_can_take(store):
+    one_day = started(store, date(2026, 12, 12), overtime=2)
+    year = [one_day.model_copy(update={"day": TODAY - timedelta(days=i)}) for i in range(1, 206)]  # 410 hours: 6 left
+    f = forecast(load_style(), order(7000, date(2026, 12, 24)), year, TODAY, guesses_only())
+    allowed = [w.overtime_hours for w in f.what_ifs if w.within_yearly_limit]
+    assert f.most_overtime == max(allowed) < 2
+    assert f.most_per_day == pytest.approx(most_per_day(f.assumptions, f.most_overtime), abs=0.1)
+
+
+def test_needing_more_than_the_line_can_make_means_beating_the_plan_every_day():
+    # Where the line makes exactly its plan, an order needing more than the most a day never makes it.
+    certain = forecast(load_style(), order(7000, date(2026, 12, 24)), [], TODAY, certain_world(), overtime=2)
+    assert certain.needed_per_day > certain.most_per_day
+    assert certain.chance_on_time == 0.0
+
+    # On the real line only futures that beat their own plan, day after day, make it: almost none.
+    a = guesses_only()
+    beyond = forecast(load_style(), order(9000, date(2026, 12, 24)), [], TODAY, a, overtime=2)
+    assert beyond.needed_per_day > beyond.most_per_day
+    assert beyond.chance_on_time < 0.01
+    check = check_order(load_style(), None, [], TODAY, a, 9000, date(2026, 12, 24), overtime=2)
+    assert check.needed_per_day > check.most_per_day and check.chance_on_time < 0.01
+
+    within = forecast(load_style(), order(6000, date(2026, 12, 24)), [], TODAY, a)
+    assert within.needed_per_day <= within.most_per_day
+
+
+# --- Nobody ranked ---
+
+
+def properties(schema: dict, components: dict, visited: set[str]) -> set[str]:
+    """Every property name in a JSON schema, following $refs (each one once)."""
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        if name in visited:
+            return set()
+        visited.add(name)
+        return properties(components[name], components, visited)
+    found: set[str] = set()
+    for key, sub in schema.get("properties", {}).items():
+        found |= {key} | properties(sub, components, visited)
+    for key in ("items", "additionalProperties"):
+        if isinstance(schema.get(key), dict):
+            found |= properties(schema[key], components, visited)
+    for key in ("anyOf", "allOf", "oneOf"):
+        for sub in schema.get(key, []):
+            found |= properties(sub, components, visited)
+    return found
+
+
+def test_no_answer_from_the_api_carries_anyones_speed():
+    """Speeds stay on the server, inside the plans. Every answer is per step or per plan, never a
+    person's speed, so no screen can show, sort or compare people by one."""
+    spec = app.openapi()
+    components, visited, fields = spec["components"]["schemas"], set(), set()
+    for operations in spec["paths"].values():
+        for operation in operations.values():
+            for response in operation.get("responses", {}).values():
+                for content in response.get("content", {}).values():
+                    fields |= properties(content.get("schema", {}), components, visited)
+    assert {"workers", "capacities", "worker_ids"} <= fields  # the walk reached the answers
+    assert not fields & {"skills", "estimates", "seen"}  # a person's speed: the line file's, or learned
+    workers = client.get("/api/line").json()["line"]["workers"]
+    assert len(workers) == 43
+    assert all(set(w) == {"id", "name", "role"} for w in workers)
+
+
+FRONTEND = Path(__file__).parents[2] / "frontend" / "src"
+RANKING = re.compile(
+    r"\b(rank(s|ed|ing)?|leaderboard|top performers?|best workers?|worst|(slow|fast)(est)? (worker|person|people)|lazy|underperform\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def test_no_screen_ranks_people():
+    """A tripwire for the wording rule: the screens talk about steps ("the slowest step"), never about
+    people. Comments may discuss the rule; text on screen may not break it."""
+    if not FRONTEND.exists():
+        pytest.skip("the frontend isn't checked out here")
+    found = [
+        f"{path.relative_to(FRONTEND)}:{number}: {text.strip()}"
+        for path in FRONTEND.rglob("*.tsx")
+        for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if RANKING.search(text) and not text.strip().startswith(("//", "*", "/*", "{/*"))
+    ]
+    assert found == []

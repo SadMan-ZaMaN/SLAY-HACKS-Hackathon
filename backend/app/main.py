@@ -19,7 +19,7 @@ from app.digit_model import load_digit_model
 from app.forecast import Assumptions, Forecast, OrderCheck, check_order, forecast, full_line_per_hour, learn_assumptions
 from app.hour_analysis import DayAnalysis, analyse_day
 from app.hour_review import PhotoReview, review_photo
-from app.domain import Line, LinePlan, Style
+from app.domain import Line, LinePlan, Role, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
@@ -31,13 +31,28 @@ from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
 from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.11.0")
+app = FastAPI(title="LineSathi API", version="0.12.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
 
+class WorkerOnScreen(BaseModel):
+    """A worker as the screens see them: a name and a role, never a speed."""
+
+    id: str
+    name: str
+    role: Role
+
+
+class LineOnScreen(Line):
+    """The line without anyone's speed. Speeds stay on the server, inside the plans, so no screen can show,
+    sort or compare people by them: the plan's numbers are per step, never per person."""
+
+    workers: list[WorkerOnScreen]  # type: ignore[assignment]
+
+
 class LineOverview(BaseModel):
-    line: Line
+    line: LineOnScreen
     standard_plan_metrics: PlanMetrics
     hour_labels: list[str] = Field(description='The working hours as printed on the sheet, e.g. "8–9". Index 0 is the first hour.')
 
@@ -161,7 +176,7 @@ def get_style() -> Style:
 def get_line() -> LineOverview:
     style, line = load_style(), load_line()
     return LineOverview(
-        line=line,
+        line=LineOnScreen.model_validate(line.model_dump()),  # the skills are dropped here
         standard_plan_metrics=evaluate_plan(style, line, line.standard_plan),
         hour_labels=hour_labels(MAX_HOURS),
     )
