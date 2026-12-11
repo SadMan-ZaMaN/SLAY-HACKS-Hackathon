@@ -19,6 +19,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -89,3 +92,32 @@ def skill_score(chances: Sequence[float], outcomes: Sequence[bool]) -> float:
     base_rate = sum(outcomes) / len(outcomes)
     reference = brier_score([base_rate] * len(outcomes), outcomes)
     return 1.0 - brier_score(chances, outcomes) / reference if reference > 0 else 0.0
+
+
+# --- The last full check, saved by scripts/calibration.py for the safeguards screen ---
+
+CALIBRATION_FILE = Path(__file__).parent / "data" / "calibration.json"
+
+
+class CalibrationRun(BaseModel):
+    world: Literal["steady", "streaky"] = Field(
+        description="steady: each day's luck is new, as the forecast assumes. streaky: good and bad days come in runs, which it doesn't model."
+    )
+    saved_days: int = Field(description="Saved days the forecast could learn from on each pretend line.")
+    orders: int
+    brier: float
+    skill: float
+    bins: list[ReliabilityBin]
+
+
+class CalibrationReport(BaseModel):
+    checked_on: date
+    lines: int = Field(description="Pretend lines in each run, one order each.")
+    runs: list[CalibrationRun]
+
+
+def load_calibration() -> CalibrationReport | None:
+    """The last full calibration check, or None if scripts/calibration.py hasn't saved one."""
+    if not CALIBRATION_FILE.exists():
+        return None
+    return CalibrationReport.model_validate_json(CALIBRATION_FILE.read_text(encoding="utf-8"))

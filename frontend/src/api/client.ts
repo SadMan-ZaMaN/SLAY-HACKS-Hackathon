@@ -12,6 +12,7 @@ import type {
   PhotoReview,
   PlanRequest,
   PlanResponse,
+  SafeguardsReport,
   SaveHourRequest,
   SheetRequest,
   StartDayRequest,
@@ -111,4 +112,6 @@ export const api = {
       `/api/order/check?${new URLSearchParams({ day, quantity: String(quantity), ship_date: shipDate, overtime: String(overtime) })}`,
       { signal },
     ),
+  /** Every limit the app keeps, with its state today. */
+  safeguards: (day: string, signal?: AbortSignal) => request<SafeguardsReport>(`/api/safeguards?${new URLSearchParams({ day })}`, { signal }),
 };

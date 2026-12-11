@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.12.0"
+    "version": "0.13.0"
   },
   "paths": {
     "/api/health": {
@@ -877,10 +877,114 @@
           }
         }
       }
+    },
+    "/api/safeguards": {
+      "get": {
+        "summary": "Get Safeguards",
+        "description": "Every limit the app keeps, why, and its state today.",
+        "operationId": "get_safeguards_api_safeguards_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeguardsReport"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server was too busy to plan the full line. Try again."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ApiCheck": {
+        "properties": {
+          "fields": {
+            "type": "integer",
+            "title": "Fields",
+            "description": "Different field names in all the API's answers, all checked."
+          },
+          "speed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Speed Fields",
+            "description": "Fields that would carry a person's speed. Should be empty."
+          }
+        },
+        "type": "object",
+        "required": [
+          "fields",
+          "speed_fields"
+        ],
+        "title": "ApiCheck"
+      },
+      "ApprovedPlan": {
+        "properties": {
+          "from_hour": {
+            "type": "integer",
+            "title": "From Hour"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "morning",
+              "change"
+            ],
+            "title": "Reason"
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Approved At"
+          },
+          "output_per_hour": {
+            "type": "number",
+            "title": "Output Per Hour",
+            "description": "What the plan promised when it was approved."
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_hour",
+          "reason",
+          "approved_at",
+          "output_per_hour"
+        ],
+        "title": "ApprovedPlan",
+        "description": "A plan the supervisor put in force: Start the day in the morning, or Accept for a change during the day."
+      },
       "Assumptions": {
         "properties": {
           "full_line_per_hour": {
@@ -994,6 +1098,81 @@
           "solve_seconds"
         ],
         "title": "BalanceResult"
+      },
+      "CalibrationReport": {
+        "properties": {
+          "checked_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Checked On"
+          },
+          "lines": {
+            "type": "integer",
+            "title": "Lines",
+            "description": "Pretend lines in each run, one order each."
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationRun"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_on",
+          "lines",
+          "runs"
+        ],
+        "title": "CalibrationReport"
+      },
+      "CalibrationRun": {
+        "properties": {
+          "world": {
+            "type": "string",
+            "enum": [
+              "steady",
+              "streaky"
+            ],
+            "title": "World",
+            "description": "steady: each day's luck is new, as the forecast assumes. streaky: good and bad days come in runs, which it doesn't model."
+          },
+          "saved_days": {
+            "type": "integer",
+            "title": "Saved Days",
+            "description": "Saved days the forecast could learn from on each pretend line."
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          },
+          "brier": {
+            "type": "number",
+            "title": "Brier"
+          },
+          "skill": {
+            "type": "number",
+            "title": "Skill"
+          },
+          "bins": {
+            "items": {
+              "$ref": "#/components/schemas/ReliabilityBin"
+            },
+            "type": "array",
+            "title": "Bins"
+          }
+        },
+        "type": "object",
+        "required": [
+          "world",
+          "saved_days",
+          "orders",
+          "brier",
+          "skill",
+          "bins"
+        ],
+        "title": "CalibrationRun"
       },
       "CellReading": {
         "properties": {
@@ -2102,6 +2281,43 @@
         "title": "OrderCheck",
         "description": "Can the line take a new order? In each future it's sewn after what's left of the current order."
       },
+      "OrderReach": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "needed_per_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed Per Day",
+            "description": "Shirts a working day the order needs. null if no working time is left."
+          },
+          "most_per_day": {
+            "type": "number",
+            "title": "Most Per Day",
+            "description": "The most a working day can make (see Forecast.most_per_day)."
+          },
+          "most_overtime": {
+            "type": "integer",
+            "title": "Most Overtime"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "needed_per_day",
+          "most_per_day",
+          "most_overtime"
+        ],
+        "title": "OrderReach"
+      },
       "OrderRecord": {
         "properties": {
           "id": {
@@ -2610,6 +2826,93 @@
         ],
         "title": "PlanResponse"
       },
+      "ReliabilityBin": {
+        "properties": {
+          "low": {
+            "type": "number",
+            "title": "Low",
+            "description": "Chances from this (inclusive)..."
+          },
+          "high": {
+            "type": "number",
+            "title": "High",
+            "description": "...to this (exclusive; the last bin includes 1)."
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast",
+            "description": "The bin's average chance. null if the bin is empty."
+          },
+          "came_true": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Came True",
+            "description": "Share of the bin's orders that shipped on time."
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval",
+            "description": "95% interval for came_true: the true rate is likely in here."
+          },
+          "honest": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Honest",
+            "description": "True if the average chance lies inside the interval. null if the bin is empty."
+          }
+        },
+        "type": "object",
+        "required": [
+          "low",
+          "high",
+          "orders",
+          "forecast",
+          "came_true",
+          "interval",
+          "honest"
+        ],
+        "title": "ReliabilityBin"
+      },
       "ReviewCell": {
         "properties": {
           "operation_id": {
@@ -2676,6 +2979,58 @@
           "helper"
         ],
         "title": "Role"
+      },
+      "SafeguardsReport": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "overtime": {
+            "$ref": "#/components/schemas/OvertimeYear"
+          },
+          "today": {
+            "$ref": "#/components/schemas/TodayCheck"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderReach"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current order's need against the most a day. null if no order is set."
+          },
+          "api": {
+            "$ref": "#/components/schemas/ApiCheck",
+            "description": "Checked on every request: no answer from the API carries a person's speed."
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalibrationReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last full check of the forecast on pretend lines. null if none was saved."
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "overtime",
+          "today",
+          "order",
+          "api",
+          "calibration"
+        ],
+        "title": "SafeguardsReport",
+        "description": "Every limit the app keeps, with its state today: the safeguards screen."
       },
       "SaveHourRequest": {
         "properties": {
@@ -2975,6 +3330,82 @@
           "expected_after"
         ],
         "title": "Suggestion"
+      },
+      "TodayCheck": {
+        "properties": {
+          "started": {
+            "type": "boolean",
+            "title": "Started",
+            "description": "False until the supervisor presses Start the day: no plan is in force before that."
+          },
+          "workers": {
+            "type": "integer",
+            "title": "Workers"
+          },
+          "present": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Present",
+            "description": "People in today. null if the day isn't started."
+          },
+          "target_per_hour": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Per Hour",
+            "description": "Today's target: what the plan in force promised for the next hour not counted yet."
+          },
+          "can_make_per_hour": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Make Per Hour",
+            "description": "What that plan can make, worked out again now from its seating and today's speeds. The target should never be more."
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovedPlan"
+            },
+            "type": "array",
+            "title": "Plans",
+            "description": "Every plan in force today, each one approved by the supervisor."
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kept",
+            "description": "Workers the supervisor kept in place today."
+          }
+        },
+        "type": "object",
+        "required": [
+          "started",
+          "workers",
+          "present",
+          "target_per_hour",
+          "can_make_per_hour",
+          "plans",
+          "kept"
+        ],
+        "title": "TodayCheck"
       },
       "ValidationError": {
         "properties": {

@@ -41,3 +41,6 @@ export type Assumptions = Schemas["Assumptions"];
 export type Estimate = Schemas["Estimate"];
 export type OvertimeRequest = Schemas["OvertimeRequest"];
 export type OvertimeYear = Schemas["OvertimeYear"];
+export type SafeguardsReport = Schemas["SafeguardsReport"];
+export type CalibrationRun = Schemas["CalibrationRun"];
+export type ReliabilityBin = Schemas["ReliabilityBin"];

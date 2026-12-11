@@ -352,10 +352,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/safeguards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Safeguards
+         * @description Every limit the app keeps, why, and its state today.
+         */
+        get: operations["get_safeguards_api_safeguards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ApiCheck */
+        ApiCheck: {
+            /**
+             * Fields
+             * @description Different field names in all the API's answers, all checked.
+             */
+            fields: number;
+            /**
+             * Speed Fields
+             * @description Fields that would carry a person's speed. Should be empty.
+             */
+            speed_fields: string[];
+        };
+        /**
+         * ApprovedPlan
+         * @description A plan the supervisor put in force: Start the day in the morning, or Accept for a change during the day.
+         */
+        ApprovedPlan: {
+            /** From Hour */
+            from_hour: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "morning" | "change";
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            /**
+             * Output Per Hour
+             * @description What the plan promised when it was approved.
+             */
+            output_per_hour: number;
+        };
         /**
          * Assumptions
          * @description Everything the forecast assumes about the line, so a person can check it.
@@ -412,6 +468,43 @@ export interface components {
             status: string;
             /** Solve Seconds */
             solve_seconds: number;
+        };
+        /** CalibrationReport */
+        CalibrationReport: {
+            /**
+             * Checked On
+             * Format: date
+             */
+            checked_on: string;
+            /**
+             * Lines
+             * @description Pretend lines in each run, one order each.
+             */
+            lines: number;
+            /** Runs */
+            runs: components["schemas"]["CalibrationRun"][];
+        };
+        /** CalibrationRun */
+        CalibrationRun: {
+            /**
+             * World
+             * @description steady: each day's luck is new, as the forecast assumes. streaky: good and bad days come in runs, which it doesn't model.
+             * @enum {string}
+             */
+            world: "steady" | "streaky";
+            /**
+             * Saved Days
+             * @description Saved days the forecast could learn from on each pretend line.
+             */
+            saved_days: number;
+            /** Orders */
+            orders: number;
+            /** Brier */
+            brier: number;
+            /** Skill */
+            skill: number;
+            /** Bins */
+            bins: components["schemas"]["ReliabilityBin"][];
         };
         /** CellReading */
         CellReading: {
@@ -1007,6 +1100,23 @@ export interface components {
             runs: number;
             assumptions: components["schemas"]["Assumptions"];
         };
+        /** OrderReach */
+        OrderReach: {
+            /** Reference */
+            reference: string;
+            /**
+             * Needed Per Day
+             * @description Shirts a working day the order needs. null if no working time is left.
+             */
+            needed_per_day: number | null;
+            /**
+             * Most Per Day
+             * @description The most a working day can make (see Forecast.most_per_day).
+             */
+            most_per_day: number;
+            /** Most Overtime */
+            most_overtime: number;
+        };
         /** OrderRecord */
         OrderRecord: {
             /** Id */
@@ -1283,6 +1393,44 @@ export interface components {
             /** @description The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept. */
             if_nobody_kept?: components["schemas"]["WithoutKeeping"] | null;
         };
+        /** ReliabilityBin */
+        ReliabilityBin: {
+            /**
+             * Low
+             * @description Chances from this (inclusive)...
+             */
+            low: number;
+            /**
+             * High
+             * @description ...to this (exclusive; the last bin includes 1).
+             */
+            high: number;
+            /** Orders */
+            orders: number;
+            /**
+             * Forecast
+             * @description The bin's average chance. null if the bin is empty.
+             */
+            forecast: number | null;
+            /**
+             * Came True
+             * @description Share of the bin's orders that shipped on time.
+             */
+            came_true: number | null;
+            /**
+             * Interval
+             * @description 95% interval for came_true: the true rate is likely in here.
+             */
+            interval: [
+                number,
+                number
+            ] | null;
+            /**
+             * Honest
+             * @description True if the average chance lies inside the interval. null if the bin is empty.
+             */
+            honest: boolean | null;
+        };
         /** ReviewCell */
         ReviewCell: {
             /** Operation Id */
@@ -1315,6 +1463,25 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "helper";
+        /**
+         * SafeguardsReport
+         * @description Every limit the app keeps, with its state today: the safeguards screen.
+         */
+        SafeguardsReport: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            overtime: components["schemas"]["OvertimeYear"];
+            today: components["schemas"]["TodayCheck"];
+            /** @description The current order's need against the most a day. null if no order is set. */
+            order: components["schemas"]["OrderReach"] | null;
+            /** @description Checked on every request: no answer from the API carries a person's speed. */
+            api: components["schemas"]["ApiCheck"];
+            /** @description The last full check of the forecast on pretend lines. null if none was saved. */
+            calibration: components["schemas"]["CalibrationReport"] | null;
+        };
         /** SaveHourRequest */
         SaveHourRequest: {
             /**
@@ -1467,6 +1634,41 @@ export interface components {
              * @description Shirts an hour at the speeds seen this hour, with the change.
              */
             expected_after: number;
+        };
+        /** TodayCheck */
+        TodayCheck: {
+            /**
+             * Started
+             * @description False until the supervisor presses Start the day: no plan is in force before that.
+             */
+            started: boolean;
+            /** Workers */
+            workers: number;
+            /**
+             * Present
+             * @description People in today. null if the day isn't started.
+             */
+            present: number | null;
+            /**
+             * Target Per Hour
+             * @description Today's target: what the plan in force promised for the next hour not counted yet.
+             */
+            target_per_hour: number | null;
+            /**
+             * Can Make Per Hour
+             * @description What that plan can make, worked out again now from its seating and today's speeds. The target should never be more.
+             */
+            can_make_per_hour: number | null;
+            /**
+             * Plans
+             * @description Every plan in force today, each one approved by the supervisor.
+             */
+            plans: components["schemas"]["ApprovedPlan"][];
+            /**
+             * Kept
+             * @description Workers the supervisor kept in place today.
+             */
+            kept: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -2148,6 +2350,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The server was too busy to plan the full line. Try again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_safeguards_api_safeguards_get: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeguardsReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description The server was too busy to plan the full line. Try again. */
             503: {

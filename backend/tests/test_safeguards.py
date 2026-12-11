@@ -8,16 +8,18 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from app.data_loader import load_line, load_style
-from app.domain import LinePlan
+from app.domain import Line, LinePlan
+from app.calibration import load_calibration
 from app.forecast import check_order, forecast, most_per_day
 from app.hour_analysis import analyse_day
 from app.line_math import evaluate_plan, list_moves, validate_plan
 from app.main import app
 from app.optimizer import BalanceSettings, balance_line
 from app.quick_fix import supervisor_quick_fix
-from app.safeguards import WEEKLY_OVERTIME_LIMIT, YEARLY_OVERTIME_LIMIT, overtime_year
+from app.safeguards import SPEED_FIELDS, WEEKLY_OVERTIME_LIMIT, YEARLY_OVERTIME_LIMIT, answer_fields, api_check, overtime_year
 from app.storage import DayNotStarted
 from test_forecast import certain_world, guesses_only, order
 from test_hour_analysis import hour_of_work, planned_bottleneck
@@ -298,41 +300,29 @@ def test_needing_more_than_the_line_can_make_means_beating_the_plan_every_day():
 # --- Nobody ranked ---
 
 
-def properties(schema: dict, components: dict, visited: set[str]) -> set[str]:
-    """Every property name in a JSON schema, following $refs (each one once)."""
-    if "$ref" in schema:
-        name = schema["$ref"].rsplit("/", 1)[-1]
-        if name in visited:
-            return set()
-        visited.add(name)
-        return properties(components[name], components, visited)
-    found: set[str] = set()
-    for key, sub in schema.get("properties", {}).items():
-        found |= {key} | properties(sub, components, visited)
-    for key in ("items", "additionalProperties"):
-        if isinstance(schema.get(key), dict):
-            found |= properties(schema[key], components, visited)
-    for key in ("anyOf", "allOf", "oneOf"):
-        for sub in schema.get(key, []):
-            found |= properties(sub, components, visited)
-    return found
-
-
 def test_no_answer_from_the_api_carries_anyones_speed():
     """Speeds stay on the server, inside the plans. Every answer is per step or per plan, never a
     person's speed, so no screen can show, sort or compare people by one."""
-    spec = app.openapi()
-    components, visited, fields = spec["components"]["schemas"], set(), set()
-    for operations in spec["paths"].values():
-        for operation in operations.values():
-            for response in operation.get("responses", {}).values():
-                for content in response.get("content", {}).values():
-                    fields |= properties(content.get("schema", {}), components, visited)
+    fields = answer_fields(app.openapi())
     assert {"workers", "capacities", "worker_ids"} <= fields  # the walk reached the answers
-    assert not fields & {"skills", "estimates", "seen"}  # a person's speed: the line file's, or learned
+    assert not fields & SPEED_FIELDS
     workers = client.get("/api/line").json()["line"]["workers"]
     assert len(workers) == 43
     assert all(set(w) == {"id", "name", "role"} for w in workers)
+
+
+def test_the_speed_check_catches_a_leak():
+    """The check the safeguards screen runs finds a speed field when there is one: here, the old /api/line answer."""
+
+    class OldLineOverview(BaseModel):
+        line: Line
+
+    schema = OldLineOverview.model_json_schema(ref_template="#/components/schemas/{model}")
+    spec = {
+        "paths": {"/api/line": {"get": {"responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Old"}}}}}}}},
+        "components": {"schemas": {**schema.pop("$defs"), "Old": schema}},
+    }
+    assert api_check(spec).speed_fields == ["skills"]
 
 
 FRONTEND = Path(__file__).parents[2] / "frontend" / "src"
@@ -342,15 +332,82 @@ RANKING = re.compile(
 )
 
 
+STATES_THE_RULE = {"pages/Safeguards.tsx"}  # the safeguards screen names the rule ("Nobody ranked"); it shows no people's numbers
+
+
 def test_no_screen_ranks_people():
     """A tripwire for the wording rule: the screens talk about steps ("the slowest step"), never about
-    people. Comments may discuss the rule; text on screen may not break it."""
+    people. Comments may discuss the rule, and so may the screen that states it; other text may not break it."""
     if not FRONTEND.exists():
         pytest.skip("the frontend isn't checked out here")
+    screens = [path for path in FRONTEND.rglob("*.tsx") if path.relative_to(FRONTEND).as_posix() not in STATES_THE_RULE]
+    assert len(screens) > 20  # the scan found the screens
     found = [
         f"{path.relative_to(FRONTEND)}:{number}: {text.strip()}"
-        for path in FRONTEND.rglob("*.tsx")
+        for path in screens
         for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if RANKING.search(text) and not text.strip().startswith(("//", "*", "/*", "{/*"))
     ]
     assert found == []
+
+
+# --- The safeguards screen ---
+
+
+def test_safeguards_before_anything_is_set_up():
+    report = client.get("/api/safeguards", params={"day": "2026-12-14"}).json()
+    assert report["overtime"]["used_this_year"] == 0
+    assert (report["today"]["started"], report["today"]["plans"], report["order"]) == (False, [], None)
+    assert report["api"]["fields"] > 100 and report["api"]["speed_fields"] == []
+
+
+def test_safeguards_today_target_is_what_todays_plan_can_make():
+    style, line = load_style(), load_line()
+    first = client.post("/api/plan", json={"absent": sorted(ABSENT)}).json()["optimized"]["moves"][0]["worker_id"]
+    morning = client.post("/api/plan", json={"absent": sorted(ABSENT), "keep": [first]}).json()["optimized"]["plan"]
+    client.put("/api/days/2026-12-14", json={"absent": sorted(ABSENT), "kept": [first], "plan": morning})
+    client.put("/api/days/2026-12-14/hours/0", json={"source": "typed", "counts": [c.model_dump() for c in hour_of_work()]})
+    later = supervisor_quick_fix(style, line, ABSENT, keep=frozenset({first})).model_dump(mode="json")
+    client.put("/api/days/2026-12-14/plans/1", json={"plan": later})
+
+    today = client.get("/api/safeguards", params={"day": "2026-12-14"}).json()["today"]
+    assert (today["started"], today["workers"], today["present"], today["kept"]) == (True, 43, 40, [first])
+    assert [(p["from_hour"], p["reason"]) for p in today["plans"]] == [(0, "morning"), (1, "change")]
+    can_make = evaluate_plan(style, line, LinePlan.model_validate(later)).output_per_hour
+    assert today["target_per_hour"] == today["can_make_per_hour"] == pytest.approx(can_make, abs=0.05)
+
+
+def test_a_suggestion_is_never_put_in_force_without_the_supervisor():
+    """The analysis suggests; only Accept (PUT .../plans/{hour}) changes the plan in force."""
+    client.put("/api/days/2026-12-14", json={"absent": [], "plan": plan_json()})
+    counts = [c.model_dump() for c in hour_of_work(slow={planned_bottleneck(): 0.7})]
+    client.put("/api/days/2026-12-14/hours/0", json={"source": "typed", "counts": counts})
+    for _ in range(2):  # asking twice changes nothing either
+        assert client.get("/api/days/2026-12-14/analysis").json()["suggestion"] is not None
+    plans = client.get("/api/safeguards", params={"day": "2026-12-14"}).json()["today"]["plans"]
+    assert [p["reason"] for p in plans] == ["morning"]
+
+
+def test_safeguards_show_the_orders_need_against_the_most_a_day():
+    client.put("/api/order", json={"reference": "PO 4471", "quantity": 12000, "ship_date": "2026-12-24", "started_on": "2026-12-14"})
+    reach = client.get("/api/safeguards", params={"day": "2026-12-14"}).json()["order"]
+    on_screen = client.get("/api/order/forecast", params={"day": "2026-12-14"}).json()
+    assert reach["reference"] == "PO 4471"
+    assert (reach["needed_per_day"], reach["most_per_day"], reach["most_overtime"]) == (
+        on_screen["needed_per_day"], on_screen["most_per_day"], on_screen["most_overtime"],
+    )  # fmt: skip
+    assert reach["needed_per_day"] > reach["most_per_day"]
+
+
+def test_the_saved_calibration_check_covers_both_worlds():
+    report = load_calibration()
+    if report is None:
+        pytest.skip("no calibration saved: run scripts/calibration.py")
+    assert sorted((r.world, r.saved_days) for r in report.runs) == sorted((w, d) for w in ("steady", "streaky") for d in (0, 5, 20))
+    assert all(r.orders == report.lines and sum(b.orders for b in r.bins) == r.orders for r in report.runs)
+    assert all(r.skill > 0 for r in report.runs)  # the chances know more than the average, in both worlds
+
+
+def test_without_a_saved_calibration_the_screen_says_so(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.calibration.CALIBRATION_FILE", tmp_path / "none.json")
+    assert client.get("/api/safeguards", params={"day": "2026-12-14"}).json()["calibration"] is None

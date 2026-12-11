@@ -23,7 +23,8 @@ from app.domain import Line, LinePlan, Role, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
-from app.safeguards import MAX_RECORDED_OVERTIME, OvertimeYear, overtime_year
+from app.calibration import CalibrationReport, load_calibration
+from app.safeguards import MAX_RECORDED_OVERTIME, ApiCheck, OrderReach, OvertimeYear, TodayCheck, api_check, overtime_year, today_check
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
@@ -31,7 +32,7 @@ from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
 from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.12.0")
+app = FastAPI(title="LineSathi API", version="0.13.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -498,3 +499,35 @@ def get_order_check(
     current = store.current_order(load_line().id)
     days, assumptions = line_habits(store, day)
     return check_order(load_style(), current, days, day, assumptions, quantity, ship_date, overtime)
+
+
+class SafeguardsReport(BaseModel):
+    """Every limit the app keeps, with its state today: the safeguards screen."""
+
+    day: date
+    overtime: OvertimeYear
+    today: TodayCheck
+    order: OrderReach | None = Field(description="The current order's need against the most a day. null if no order is set.")
+    api: ApiCheck = Field(description="Checked on every request: no answer from the API carries a person's speed.")
+    calibration: CalibrationReport | None = Field(description="The last full check of the forecast on pretend lines. null if none was saved.")
+
+
+@app.get("/api/safeguards", responses=BUSY)
+def get_safeguards(store: StoreDep, day: TodayDate) -> SafeguardsReport:
+    """Every limit the app keeps, why, and its state today."""
+    style, file_line = load_style(), load_line()
+    days = store.all_days(file_line.id)
+    order = store.current_order(file_line.id)
+    reach = None
+    if order is not None:  # the same forecast as the order screen, so the numbers agree
+        _, assumptions = line_habits(store, day)
+        f = forecast(style, order, days, day, assumptions)
+        reach = OrderReach(reference=order.reference, needed_per_day=f.needed_per_day, most_per_day=f.most_per_day, most_overtime=f.most_overtime)
+    return SafeguardsReport(
+        day=day,
+        overtime=overtime_year(days, day),
+        today=today_check(style, learned(store, style, file_line, day).line, next((d for d in days if d.day == day), None)),
+        order=reach,
+        api=api_check(app.openapi()),
+        calibration=load_calibration(),
+    )

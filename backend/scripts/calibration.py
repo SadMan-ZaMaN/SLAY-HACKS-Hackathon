@@ -2,6 +2,9 @@ r"""Is "80%" honest? A calibration check of the order forecast on pretend lines.
 
     .venv\Scripts\python scripts\calibration.py          (about 4 minutes; or from the root: npm run forecast:calibrate)
 
+A full run (the default arguments) saves its results to app/data/calibration.json,
+which the safeguards screen shows.
+
 To know whether "80% chance to ship on time" deserves belief, we'd need hundreds of
 real orders and their outcomes. Until there are some, pretend lines:
 
@@ -44,7 +47,7 @@ import numpy as np
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))  # so `app` can be imported when run as a script
 
-from app.calibration import ReliabilityBin, brier_score, reliability, skill_score  # noqa: E402
+from app.calibration import CALIBRATION_FILE, CalibrationReport, CalibrationRun, ReliabilityBin, brier_score, reliability, skill_score  # noqa: E402
 from app.data_loader import load_line, load_style  # noqa: E402
 from app.forecast import Assumptions, Today, absence_curve, forecast, full_line_per_hour, learn_assumptions, simulate  # noqa: E402
 from app.line_math import evaluate_plan  # noqa: E402
@@ -224,12 +227,27 @@ def main() -> None:
     args = parser.parse_args()
 
     started = time.perf_counter()
+    runs = []
     for world in args.worlds:
         for history in args.histories:
             rng = np.random.default_rng([SEED, history, WORLDS.index(world)])
             chances, outcomes = run(world, history, args.lines, rng)
-            show(f"{world} world, {history} saved days", reliability(chances, outcomes), chances, outcomes)
+            table = reliability(chances, outcomes)
+            show(f"{world} world, {history} saved days", table, chances, outcomes)
+            runs.append(
+                CalibrationRun(
+                    world=world, saved_days=history, orders=len(chances), bins=table,
+                    brier=round(brier_score(chances, outcomes), 4), skill=round(skill_score(chances, outcomes), 4),
+                )  # fmt: skip
+            )
     print(f"\n{time.perf_counter() - started:.0f} s")
+
+    if (args.worlds, args.histories, args.lines) == (list(WORLDS), list(HISTORIES), LINES):
+        report = CalibrationReport(checked_on=date.today(), lines=LINES, runs=runs)
+        CALIBRATION_FILE.write_text(report.model_dump_json(indent=1) + "\n", encoding="utf-8")
+        print(f"Saved to {CALIBRATION_FILE}")
+    else:
+        print("Not saved: only a full run (the default arguments) is saved for the safeguards screen.")
 
 
 if __name__ == "__main__":

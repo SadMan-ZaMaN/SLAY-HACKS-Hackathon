@@ -183,7 +183,7 @@ function YearSoFar({ year }: { year: OvertimeYear }) {
 }
 
 /** "38 of 416 hours", with a bar: chalk red past the limit. */
-function UsedOf({ label, used, limit }: { label: string; used: number; limit: number }) {
+export function UsedOf({ label, used, limit }: { label: string; used: number; limit: number }) {
   const over = used > limit;
   return (
     <div>
