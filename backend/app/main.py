@@ -23,6 +23,7 @@ from app.domain import Line, LinePlan, Style
 from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate_plan, without_workers
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
+from app.safeguards import MAX_RECORDED_OVERTIME, OvertimeYear, overtime_year
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
@@ -30,7 +31,7 @@ from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
 from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.9.0")
+app = FastAPI(title="LineSathi API", version="0.10.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -76,6 +77,21 @@ class SaveHourRequest(BaseModel):
     unusual: bool = Field(
         default=False, description="Something unusual happened (power cut, breakdown): the numbers are kept, but no speeds are learned from them."
     )
+
+
+class OvertimeRequest(BaseModel):
+    hours: int = Field(
+        ge=0,
+        le=MAX_RECORDED_OVERTIME,
+        description="Overtime the line worked after the 8 regular hours. More than the legal 2 is saved, and shown as over the limit.",
+    )
+    finished: int = Field(ge=0, le=99_999, description="Shirts finished in the overtime, counted at the end of the line.")
+
+    @model_validator(mode="after")
+    def no_shirts_without_overtime(self) -> OvertimeRequest:
+        if self.hours == 0 and self.finished > 0:
+            raise ValueError("With no overtime, no shirts can be finished in it. Enter the hours too.")
+        return self
 
 
 class OrderRequest(BaseModel):
@@ -345,6 +361,21 @@ def save_hour(day: date, hour: HourIndex, request: SaveHourRequest, store: Store
         return store.save_hour(load_line().id, day, hour, request.source, request.counts, request.unusual)
     except DayNotStarted as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.put("/api/days/{day}/overtime")
+def save_overtime(day: date, request: OvertimeRequest, store: StoreDep) -> DayRecord:
+    """Save the overtime the line worked after the regular hours, and the shirts finished in it. Saving again replaces it."""
+    try:
+        return store.save_overtime(load_line().id, day, request.hours, request.finished)
+    except DayNotStarted as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.get("/api/overtime")
+def get_overtime(day: Annotated[date, Query(description="Today, in the factory's time zone.")], store: StoreDep) -> OvertimeYear:
+    """The overtime each worker on the line has worked this year and this week, against the Labour Act's limits."""
+    return overtime_year(store.all_days(load_line().id), day)
 
 
 @app.delete("/api/days/{day}", status_code=204)

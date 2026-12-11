@@ -246,6 +246,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/days/{day}/overtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Overtime
+         * @description Save the overtime the line worked after the regular hours, and the shirts finished in it. Saving again replaces it.
+         */
+        put: operations["save_overtime_api_days__day__overtime_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/overtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Overtime
+         * @description The overtime each worker on the line has worked this year and this week, against the Labour Act's limits.
+         */
+        get: operations["get_overtime_api_overtime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/order": {
         parameters: {
             query?: never;
@@ -458,6 +498,18 @@ export interface components {
             plans: components["schemas"]["PlanRecord"][];
             /** Hours */
             hours: components["schemas"]["HourRecord"][];
+            /**
+             * Overtime Hours
+             * @description Overtime the line worked after the 8 regular hours, as the supervisor saved it.
+             * @default 0
+             */
+            overtime_hours: number;
+            /**
+             * Overtime Finished
+             * @description Shirts finished in the overtime: the hourly sheet only has the regular hours.
+             * @default 0
+             */
+            overtime_finished: number;
         };
         /** DigitReading */
         DigitReading: {
@@ -542,10 +594,15 @@ export interface components {
              * @description Overtime hours each worker works until finish_typical. null if that's later than a year.
              */
             overtime_per_worker: number | null;
+            /**
+             * Within Yearly Limit
+             * @description False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it.
+             */
+            within_yearly_limit: boolean;
             order: components["schemas"]["OrderRecord"];
             /**
              * Made
-             * @description Shirts finished so far: made_before plus every saved hour since the order started.
+             * @description Shirts finished so far: made_before plus every saved hour and overtime since the order started.
              */
             made: number;
             /** Remaining */
@@ -588,6 +645,8 @@ export interface components {
              * @description The same futures with 0, 1 and 2 hours of overtime a day.
              */
             what_ifs: components["schemas"]["Outlook"][];
+            /** @description The overtime already worked this year, which the what-ifs are checked against. */
+            overtime_year: components["schemas"]["OvertimeYear"];
             /** Runs */
             runs: number;
             assumptions: components["schemas"]["Assumptions"];
@@ -860,6 +919,11 @@ export interface components {
              * @description Overtime hours each worker works until finish_typical. null if that's later than a year.
              */
             overtime_per_worker: number | null;
+            /**
+             * Within Yearly Limit
+             * @description False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it.
+             */
+            within_yearly_limit: boolean;
             /** Quantity */
             quantity: number;
             /**
@@ -908,6 +972,8 @@ export interface components {
              * @description The same futures with 0, 1 and 2 hours of overtime a day.
              */
             what_ifs: components["schemas"]["Outlook"][];
+            /** @description The overtime already worked this year, which the what-ifs are checked against. */
+            overtime_year: components["schemas"]["OvertimeYear"];
             /** Runs */
             runs: number;
             assumptions: components["schemas"]["Assumptions"];
@@ -1022,6 +1088,71 @@ export interface components {
              * @description Overtime hours each worker works until finish_typical. null if that's later than a year.
              */
             overtime_per_worker: number | null;
+            /**
+             * Within Yearly Limit
+             * @description False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it.
+             */
+            within_yearly_limit: boolean;
+        };
+        /** OvertimeRequest */
+        OvertimeRequest: {
+            /**
+             * Hours
+             * @description Overtime the line worked after the 8 regular hours. More than the legal 2 is saved, and shown as over the limit.
+             */
+            hours: number;
+            /**
+             * Finished
+             * @description Shirts finished in the overtime, counted at the end of the line.
+             */
+            finished: number;
+        };
+        /**
+         * OvertimeYear
+         * @description The overtime each worker on the line has worked, against the law's limits.
+         */
+        OvertimeYear: {
+            /**
+             * Day
+             * Format: date
+             * @description Counted up to and including this day.
+             */
+            day: string;
+            /**
+             * Used This Year
+             * @description Overtime hours each worker worked in the 52 weeks up to `day`.
+             */
+            used_this_year: number;
+            /**
+             * Left This Year
+             * @description Hours left before the yearly limit. 0 if it's used up or passed.
+             */
+            left_this_year: number;
+            /**
+             * Used This Week
+             * @description Overtime hours each worker worked in the 7 days up to `day`.
+             */
+            used_this_week: number;
+            /**
+             * Yearly Limit
+             * @default 416
+             */
+            yearly_limit: number;
+            /**
+             * Weekly Limit
+             * @default 12
+             */
+            weekly_limit: number;
+            /**
+             * Daily Limit
+             * @default 2
+             */
+            daily_limit: number;
+            /**
+             * Days Over Daily Limit
+             * @description Days in the 52 weeks with more overtime than the daily limit, oldest first.
+             */
+            days_over_daily_limit: string[];
         };
         /** PhotoReview */
         PhotoReview: {
@@ -1751,6 +1882,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DayRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_overtime_api_days__day__overtime_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OvertimeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_overtime_api_overtime_get: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OvertimeYear"];
                 };
             };
             /** @description Validation Error */

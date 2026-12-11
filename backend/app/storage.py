@@ -7,7 +7,7 @@ of their own, because the hourly analysis and skill learning look them up one
 step at a time.
 
 Tables (the exact columns are in migrations/*.sql):
-    days    one row per line per date: who was absent, when the day started
+    days    one row per line per date: who was absent, when the day started, the overtime worked
     plans   the plan in force from a given hour; the morning plan starts at hour 0
     hours   one row per confirmed hour: where the numbers came from, and when
     counts  pieces each step made in that hour, and what the sheet reader read
@@ -90,6 +90,8 @@ class DayRecord(BaseModel):
     started_at: datetime
     plans: list[PlanRecord]
     hours: list[HourRecord]
+    overtime_hours: int = Field(default=0, description="Overtime the line worked after the 8 regular hours, as the supervisor saved it.")
+    overtime_finished: int = Field(default=0, description="Shirts finished in the overtime: the hourly sheet only has the regular hours.")
 
 
 class OrderRecord(BaseModel):
@@ -189,6 +191,17 @@ class Store:
                 "INSERT INTO counts (day_id, hour, operation_id, pieces, read_as) VALUES (?, ?, ?, ?, ?)",
                 [(day_id, hour, c.operation_id, c.pieces, c.read_as) for c in counts],
             )
+            return _require_day(db, line_id, day)
+
+    def save_overtime(self, line_id: str, day: date, hours: int, finished: int) -> DayRecord:
+        """Saves the overtime the line worked on a started day, replacing what was saved before."""
+        with self._transaction() as db:
+            updated = db.execute(
+                "UPDATE days SET overtime_hours = ?, overtime_finished = ? WHERE line_id = ? AND day = ?",
+                (hours, finished, line_id, day.isoformat()),
+            ).rowcount
+            if not updated:
+                raise DayNotStarted("This day hasn't been started. Save the morning plan first.")
             return _require_day(db, line_id, day)
 
     def all_days(self, line_id: str) -> list[DayRecord]:
@@ -314,4 +327,6 @@ def _load_day(db: sqlite3.Connection, line_id: str, day: date) -> DayRecord | No
         started_at=row["started_at"],
         plans=plans,
         hours=hours,
+        overtime_hours=row["overtime_hours"],
+        overtime_finished=row["overtime_finished"],
     )

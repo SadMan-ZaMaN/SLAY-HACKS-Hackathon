@@ -76,6 +76,11 @@ function OrderForecast({ order, day, onChange }: { order: OrderRecord; day: stri
     api
       .forecast(day, overtime, controller.signal)
       .then((answer) => {
+        // Overtime saved since it was chosen can use up the year: then go back to none.
+        if (answer.overtime_hours > 0 && !answer.within_yearly_limit) {
+          setOvertime(0);
+          return;
+        }
         setForecast(answer);
         setLoading(false);
       })
@@ -156,7 +161,7 @@ function OrderForecast({ order, day, onChange }: { order: OrderRecord; day: stri
         {!sewn && (
           <>
             <div className="mt-10 max-w-3xl">
-              <OvertimeChoice whatIfs={f.what_ifs} value={overtime} onChange={setOvertime} />
+              <OvertimeChoice whatIfs={f.what_ifs} year={f.overtime_year} value={overtime} onChange={setOvertime} />
             </div>
             <div className="mt-8">
               <PromiseNote outlook={f} quantity={order.quantity} shipDate={order.ship_date} />

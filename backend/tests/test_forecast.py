@@ -1,6 +1,6 @@
 """The order forecast: working days, what the line has made, its habits, and the Monte Carlo (see forecast.py)."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -108,6 +108,13 @@ def test_made_so_far_counts_finished_shirts_since_the_order_started(store):
     assert made_so_far(load_style(), order(5000, date(2026, 12, 24), date(2026, 12, 10), made_before=500), days, MONDAY) == 500 + 90 + 95 + 80
 
 
+def test_shirts_finished_in_overtime_count_toward_the_order(store):
+    work_day(store, date(2026, 12, 10), [90, 95])
+    store.save_overtime("line-a", date(2026, 12, 10), 2, 150)  # the sheet has only the regular hours
+    days = store.all_days("line-a")
+    assert made_so_far(load_style(), order(5000, date(2026, 12, 24), date(2026, 12, 10)), days, MONDAY) == 90 + 95 + 150
+
+
 # --- The line's habits ---
 
 
@@ -170,6 +177,25 @@ def test_a_bigger_order_never_has_a_better_chance():
     chances = [forecast(load_style(), order(q, date(2026, 12, 24)), [], MONDAY, guesses_only()).chance_on_time for q in (4000, 5500, 7000, 9000)]
     assert chances == sorted(chances, reverse=True)
     assert chances[0] > 0.9 and chances[-1] < 0.1
+
+
+def test_overtime_the_year_cant_take_is_outside_the_law(store):
+    work_day(store, date(2026, 12, 12), [])
+    one_day = store.save_overtime("line-a", date(2026, 12, 12), 2, 0)
+    year = [one_day.model_copy(update={"day": MONDAY - timedelta(days=i)}) for i in range(1, 206)]  # 410 hours: 6 left
+
+    f = forecast(load_style(), order(7000, date(2026, 12, 24)), year, MONDAY, guesses_only())
+    assert f.overtime_year.left_this_year == 6
+    none, one, two = f.what_ifs
+    assert none.within_yearly_limit
+    for option in (one, two):
+        assert option.overtime_per_worker is not None
+        assert option.within_yearly_limit == (option.overtime_per_worker <= 6)
+    assert not two.within_yearly_limit  # about 6 working days x 2 hours
+
+    check = check_order(load_style(), None, year, MONDAY, guesses_only(), 6000, date(2027, 1, 3))  # about 6 days
+    assert check.overtime_year.left_this_year == 6
+    assert check.what_ifs[0].within_yearly_limit and not check.what_ifs[2].within_yearly_limit
 
 
 def test_the_same_question_gets_the_same_answer():

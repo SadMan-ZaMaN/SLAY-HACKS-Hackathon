@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "paths": {
     "/api/health": {
@@ -579,6 +579,100 @@
         }
       }
     },
+    "/api/days/{day}/overtime": {
+      "put": {
+        "summary": "Save Overtime",
+        "description": "Save the overtime the line worked after the regular hours, and the shirts finished in it. Saving again replaces it.",
+        "operationId": "save_overtime_api_days__day__overtime_put",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OvertimeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overtime": {
+      "get": {
+        "summary": "Get Overtime",
+        "description": "The overtime each worker on the line has worked this year and this week, against the Labour Act's limits.",
+        "operationId": "get_overtime_api_overtime_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OvertimeYear"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/order": {
       "get": {
         "summary": "Get Order",
@@ -1080,6 +1174,18 @@
             },
             "type": "array",
             "title": "Hours"
+          },
+          "overtime_hours": {
+            "type": "integer",
+            "title": "Overtime Hours",
+            "description": "Overtime the line worked after the 8 regular hours, as the supervisor saved it.",
+            "default": 0
+          },
+          "overtime_finished": {
+            "type": "integer",
+            "title": "Overtime Finished",
+            "description": "Shirts finished in the overtime: the hourly sheet only has the regular hours.",
+            "default": 0
           }
         },
         "type": "object",
@@ -1242,13 +1348,18 @@
             "title": "Overtime Per Worker",
             "description": "Overtime hours each worker works until finish_typical. null if that's later than a year."
           },
+          "within_yearly_limit": {
+            "type": "boolean",
+            "title": "Within Yearly Limit",
+            "description": "False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it."
+          },
           "order": {
             "$ref": "#/components/schemas/OrderRecord"
           },
           "made": {
             "type": "integer",
             "title": "Made",
-            "description": "Shirts finished so far: made_before plus every saved hour since the order started."
+            "description": "Shirts finished so far: made_before plus every saved hour and overtime since the order started."
           },
           "remaining": {
             "type": "integer",
@@ -1307,6 +1418,10 @@
             "title": "What Ifs",
             "description": "The same futures with 0, 1 and 2 hours of overtime a day."
           },
+          "overtime_year": {
+            "$ref": "#/components/schemas/OvertimeYear",
+            "description": "The overtime already worked this year, which the what-ifs are checked against."
+          },
           "runs": {
             "type": "integer",
             "title": "Runs"
@@ -1324,6 +1439,7 @@
           "promise_quantity",
           "promise_ship_date",
           "overtime_per_worker",
+          "within_yearly_limit",
           "order",
           "made",
           "remaining",
@@ -1335,6 +1451,7 @@
           "finish_days",
           "not_finished",
           "what_ifs",
+          "overtime_year",
           "runs",
           "assumptions"
         ],
@@ -1829,6 +1946,11 @@
             "title": "Overtime Per Worker",
             "description": "Overtime hours each worker works until finish_typical. null if that's later than a year."
           },
+          "within_yearly_limit": {
+            "type": "boolean",
+            "title": "Within Yearly Limit",
+            "description": "False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it."
+          },
           "quantity": {
             "type": "integer",
             "title": "Quantity"
@@ -1906,6 +2028,10 @@
             "title": "What Ifs",
             "description": "The same futures with 0, 1 and 2 hours of overtime a day."
           },
+          "overtime_year": {
+            "$ref": "#/components/schemas/OvertimeYear",
+            "description": "The overtime already worked this year, which the what-ifs are checked against."
+          },
           "runs": {
             "type": "integer",
             "title": "Runs"
@@ -1923,6 +2049,7 @@
           "promise_quantity",
           "promise_ship_date",
           "overtime_per_worker",
+          "within_yearly_limit",
           "quantity",
           "ship_date",
           "sew_by",
@@ -1935,6 +2062,7 @@
           "finish_days",
           "not_finished",
           "what_ifs",
+          "overtime_year",
           "runs",
           "assumptions"
         ],
@@ -2109,6 +2237,11 @@
             ],
             "title": "Overtime Per Worker",
             "description": "Overtime hours each worker works until finish_typical. null if that's later than a year."
+          },
+          "within_yearly_limit": {
+            "type": "boolean",
+            "title": "Within Yearly Limit",
+            "description": "False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it."
           }
         },
         "type": "object",
@@ -2119,10 +2252,94 @@
           "finish_late",
           "promise_quantity",
           "promise_ship_date",
-          "overtime_per_worker"
+          "overtime_per_worker",
+          "within_yearly_limit"
         ],
         "title": "Outlook",
         "description": "How an order plays out with one choice of overtime."
+      },
+      "OvertimeRequest": {
+        "properties": {
+          "hours": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Hours",
+            "description": "Overtime the line worked after the 8 regular hours. More than the legal 2 is saved, and shown as over the limit."
+          },
+          "finished": {
+            "type": "integer",
+            "maximum": 99999.0,
+            "minimum": 0.0,
+            "title": "Finished",
+            "description": "Shirts finished in the overtime, counted at the end of the line."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours",
+          "finished"
+        ],
+        "title": "OvertimeRequest"
+      },
+      "OvertimeYear": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day",
+            "description": "Counted up to and including this day."
+          },
+          "used_this_year": {
+            "type": "integer",
+            "title": "Used This Year",
+            "description": "Overtime hours each worker worked in the 52 weeks up to `day`."
+          },
+          "left_this_year": {
+            "type": "integer",
+            "title": "Left This Year",
+            "description": "Hours left before the yearly limit. 0 if it's used up or passed."
+          },
+          "used_this_week": {
+            "type": "integer",
+            "title": "Used This Week",
+            "description": "Overtime hours each worker worked in the 7 days up to `day`."
+          },
+          "yearly_limit": {
+            "type": "integer",
+            "title": "Yearly Limit",
+            "default": 416
+          },
+          "weekly_limit": {
+            "type": "integer",
+            "title": "Weekly Limit",
+            "default": 12
+          },
+          "daily_limit": {
+            "type": "integer",
+            "title": "Daily Limit",
+            "default": 2
+          },
+          "days_over_daily_limit": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Days Over Daily Limit",
+            "description": "Days in the 52 weeks with more overtime than the daily limit, oldest first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "used_this_year",
+          "left_this_year",
+          "used_this_week",
+          "days_over_daily_limit"
+        ],
+        "title": "OvertimeYear",
+        "description": "The overtime each worker on the line has worked, against the law's limits."
       },
       "PhotoReview": {
         "properties": {

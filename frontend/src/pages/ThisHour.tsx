@@ -7,6 +7,7 @@ import { HourReviewForm, type HourDraft } from "../components/HourReviewForm";
 import { HourStrip } from "../components/HourStrip";
 import { Link } from "../components/Link";
 import { Notice } from "../components/Notice";
+import { OvertimeToday } from "../components/OvertimeToday";
 import { RetryButton } from "../components/RetryButton";
 import { useLineData, type LineData } from "../hooks/useLineData";
 import { joinNames } from "../lib/format";
@@ -144,7 +145,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
 
   const savedLabels = labels.filter((_, hour) => saved.has(hour));
   let summary: string;
-  if (next === -1) summary = `All ${labels.length} hours are saved for today.`;
+  if (next === -1) summary = `All ${labels.length} hours are saved for today. If the line works overtime, save it below.`;
   else if (savedLabels.length === 0) summary = `When ${labelOf(next)} ends, photograph the sheet. Every step's number is read, and you check them before anything is saved.`;
   else summary = `${joinNames(savedLabels)} ${savedLabels.length === 1 ? "is" : "are"} saved. When ${labelOf(next)} ends, photograph the sheet again.`;
 
@@ -189,6 +190,10 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
 
       <div className="mt-16 lg:mt-24">
         <HourStrip labels={labels} saved={saved} unusual={unusual} next={next} finished={finished} onPick={typeHour} />
+      </div>
+
+      <div className="mt-16 lg:mt-24">
+        <OvertimeToday day={day} today={today} onSaved={setToday} />
       </div>
     </div>
   );

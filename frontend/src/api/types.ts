@@ -38,3 +38,5 @@ export type Outlook = Schemas["Outlook"];
 export type FinishDay = Schemas["FinishDay"];
 export type Assumptions = Schemas["Assumptions"];
 export type Estimate = Schemas["Estimate"];
+export type OvertimeRequest = Schemas["OvertimeRequest"];
+export type OvertimeYear = Schemas["OvertimeYear"];

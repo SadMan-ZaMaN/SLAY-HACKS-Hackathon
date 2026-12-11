@@ -197,6 +197,7 @@ def test_a_database_from_before_migration_2_is_upgraded_and_keeps_its_hours(tmp_
 
     [hour] = day.hours
     assert (hour.unusual, hour.counts[0].pieces) == (False, 90)
+    assert (day.overtime_hours, day.overtime_finished) == (0, 0)  # migration 004
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
 

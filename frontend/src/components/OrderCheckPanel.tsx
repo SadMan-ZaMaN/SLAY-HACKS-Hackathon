@@ -146,7 +146,10 @@ function Answer({ result, current, busy }: { result: OrderCheck; current: OrderR
       </div>
       <p className="mt-6 text-[13px] text-muted">
         {result.what_ifs
-          .map((w) => `${w.overtime_hours === 0 ? "No overtime" : `${w.overtime_hours} h overtime`}: ${chance(w.chance_on_time)}`)
+          .map(
+            (w) =>
+              `${w.overtime_hours === 0 ? "No overtime" : `${w.overtime_hours} h overtime`}: ${chance(w.chance_on_time)}${w.within_yearly_limit ? "" : " (over the yearly limit)"}`,
+          )
           .join(" · ")}
       </p>
     </div>

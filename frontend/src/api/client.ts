@@ -7,6 +7,8 @@ import type {
   OrderCheck,
   OrderRecord,
   OrderRequest,
+  OvertimeRequest,
+  OvertimeYear,
   PhotoReview,
   PlanRequest,
   PlanResponse,
@@ -91,6 +93,11 @@ export const api = {
   /** Works to a new plan from an hour not yet counted. */
   changePlan: (day: string, fromHour: number, body: ChangePlanRequest) =>
     request<DayRecord>(`/api/days/${day}/plans/${fromHour}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** Saves the overtime worked after the regular hours, and the shirts finished in it. */
+  saveOvertime: (day: string, body: OvertimeRequest) =>
+    request<DayRecord>(`/api/days/${day}/overtime`, { method: "PUT", body: JSON.stringify(body) }),
+  /** Overtime each worker has worked this year and this week, against the law's limits. */
+  overtimeYear: (day: string, signal?: AbortSignal) => request<OvertimeYear>(`/api/overtime?${new URLSearchParams({ day })}`, { signal }),
   /** The order the line is sewing, or null if none has been set. */
   order: (signal?: AbortSignal) => request<OrderRecord | null>("/api/order", { signal }),
   /** Sets the order the line is sewing. The previous one is kept as history. */

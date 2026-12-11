@@ -29,7 +29,9 @@ starting guess while there are few of them (the same shrinkage as skill learning
 
 Overtime: up to MAX_OVERTIME_HOURS a day after the 8 regular hours (the Labour Act's
 limit, see work_calendar.py). Tired people make less, and the second overtime hour less
-than the first: OVERTIME_OUTPUT comes from Pencavel's output-hours curve (below).
+than the first: OVERTIME_OUTPUT comes from Pencavel's output-hours curve (below). A choice
+that needs more overtime than each worker has left this year is marked outside the law's
+yearly limit (safeguards.py), from the overtime the supervisor saved each day.
 
 The random numbers come from a fixed seed, so the same question always gets the same
 answer. Every random thing has its own stream of random numbers, so the what-ifs
@@ -58,6 +60,7 @@ from pydantic import BaseModel, Field
 from app.domain import Line, Style
 from app.hour_review import plan_in_force
 from app.optimizer import BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
+from app.safeguards import OvertimeYear, overtime_year
 from app.sheet_layout import MAX_HOURS
 from app.storage import DayRecord, HourRecord, OrderRecord
 from app.work_calendar import MAX_OVERTIME_HOURS, PACKING_DAYS, earliest_ship_date, is_working_day, sew_by, working_days
@@ -147,13 +150,16 @@ class Outlook(BaseModel):
         description="The earliest ship date it's safe to promise for the whole order: finish_late plus the packing days. null if already sewn, or later than a year."
     )
     overtime_per_worker: int | None = Field(description="Overtime hours each worker works until finish_typical. null if that's later than a year.")
+    within_yearly_limit: bool = Field(
+        description="False if overtime_per_worker is more than the overtime left this year (overtime_year.left_this_year): the app won't offer it."
+    )
 
 
 class Forecast(Outlook):
     """The current order, with the overtime asked for. what_ifs shows every overtime choice on the same futures."""
 
     order: OrderRecord
-    made: int = Field(description="Shirts finished so far: made_before plus every saved hour since the order started.")
+    made: int = Field(description="Shirts finished so far: made_before plus every saved hour and overtime since the order started.")
     remaining: int
     sew_by: date = Field(description="Sewing must finish by this day to leave the packing days before the ship date.")
     packing_days: int
@@ -163,6 +169,7 @@ class Forecast(Outlook):
     finish_days: list[FinishDay] = Field(description="How many futures finish on each day, from the first such day to the last.")
     not_finished: int = Field(description="Futures that don't finish within MAX_WORKING_DAYS working days.")
     what_ifs: list[Outlook] = Field(description="The same futures with 0, 1 and 2 hours of overtime a day.")
+    overtime_year: OvertimeYear = Field(description="The overtime already worked this year, which the what-ifs are checked against.")
     runs: int
     assumptions: Assumptions
 
@@ -182,6 +189,7 @@ class OrderCheck(Outlook):
     finish_days: list[FinishDay]
     not_finished: int
     what_ifs: list[Outlook] = Field(description="The same futures with 0, 1 and 2 hours of overtime a day.")
+    overtime_year: OvertimeYear = Field(description="The overtime already worked this year, which the what-ifs are checked against.")
     runs: int
     assumptions: Assumptions
 
@@ -196,8 +204,10 @@ def finished_in(style: Style, hour: HourRecord) -> int | None:
 
 
 def made_so_far(style: Style, order: OrderRecord, days: list[DayRecord], today: date) -> int:
+    """Shirts finished for the order: made before the app, every saved hour since, and every overtime."""
     counted = [d for d in days if order.started_on <= d.day <= today]
-    return order.made_before + sum(finished_in(style, h) or 0 for d in counted for h in d.hours)
+    in_hours = sum(finished_in(style, h) or 0 for d in counted for h in d.hours)
+    return order.made_before + in_hours + sum(d.overtime_finished for d in counted)
 
 
 def blend(guess: float, guess_weight: float, values: list[float], weights: list[float]) -> float:
@@ -420,18 +430,28 @@ def day_index(finish: np.ndarray, percent: float) -> int:
 
 
 def outlook(
-    total: np.ndarray, ahead: int, need: int, already: int, quantity: int, calendar: list[date], deadline: date, overtime: int
+    total: np.ndarray,
+    ahead: int,
+    need: int,
+    already: int,
+    quantity: int,
+    calendar: list[date],
+    deadline: date,
+    overtime: int,
+    overtime_left: int,
 ) -> tuple[Outlook, np.ndarray]:
     """How an order plays out in these futures, and each future's finishing day index.
 
     `total` is each future's running total of shirts from today (days x runs). The first `ahead` of
-    them go to the order before this one; the next `need` finish this one. `already` were made before today."""
+    them go to the order before this one; the next `need` finish this one. `already` were made before today.
+    `overtime_left` is each worker's overtime left this year: a choice that needs more isn't within the law."""
     finish = finish_index(total, ahead + need)
     on_time = days_to(deadline, calendar)
     by_deadline = total[on_time - 1] - ahead if on_time else np.zeros(total.shape[1])
     sure = float(np.percentile(by_deadline, 100 - PROMISE_PERCENT, method="lower"))  # 9 in 10 futures sew at least this
     typical, late = day_index(finish, 50), day_index(finish, PROMISE_PERCENT)
     within = len(calendar)
+    per_worker = overtime * (typical + 1) if typical < within else None  # overtime on every day up to the finish
     result = Outlook(
         overtime_hours=overtime,
         chance_on_time=float(np.mean(finish < on_time)),
@@ -439,7 +459,8 @@ def outlook(
         finish_late=calendar[late] if late < within else None,
         promise_quantity=min(quantity, already + max(0, math.floor(round(sure, 6)))),
         promise_ship_date=earliest_ship_date(calendar[late]) if late < within else None,
-        overtime_per_worker=overtime * (typical + 1) if typical < within else None,  # overtime on every day up to the finish
+        overtime_per_worker=per_worker,
+        within_yearly_limit=overtime == 0 or (per_worker is not None and per_worker <= overtime_left),
     )
     return result, finish
 
@@ -462,6 +483,7 @@ def forecast(
     deadline = sew_by(order.ship_date)
     known, calendar = timeline(a, records, today, remaining, deadline)
     left = days_left(deadline, calendar, known)
+    year = overtime_year(records, today)
     common = {
         "order": order,
         "made": made,
@@ -471,6 +493,7 @@ def forecast(
         "working_days_left": round(left, 2),
         "needed_per_day": round(remaining / left, 1) if left > 0 else None,
         "expected_per_day": round(expected_per_day(a, overtime), 1),
+        "overtime_year": year,
         "runs": runs,
         "assumptions": a,
     }
@@ -478,14 +501,17 @@ def forecast(
         sewn = [
             Outlook(
                 overtime_hours=o, chance_on_time=1.0, finish_typical=None, finish_late=None,
-                promise_quantity=order.quantity, promise_ship_date=None, overtime_per_worker=0,
+                promise_quantity=order.quantity, promise_ship_date=None, overtime_per_worker=0, within_yearly_limit=True,
             )  # fmt: skip
             for o in OVERTIME_CHOICES
         ]
         return Forecast(**common, **sewn[overtime].model_dump(), finish_days=[], not_finished=0, what_ifs=sewn)
 
     futures = simulate(a, known, len(calendar), runs)
-    results = [outlook(futures.made(o).cumsum(axis=0), 0, remaining, made, order.quantity, calendar, deadline, o) for o in OVERTIME_CHOICES]
+    results = [
+        outlook(futures.made(o).cumsum(axis=0), 0, remaining, made, order.quantity, calendar, deadline, o, year.left_this_year)
+        for o in OVERTIME_CHOICES
+    ]
     chosen, finish = results[overtime]
     finish_days, not_finished = finish_counts(finish, calendar)
     return Forecast(**common, **chosen.model_dump(), finish_days=finish_days, not_finished=not_finished, what_ifs=[o for o, _ in results])
@@ -508,10 +534,14 @@ def check_order(
     deadline = sew_by(ship_date)
     known, calendar = timeline(a, records, today, ahead + quantity, deadline)
     left = days_left(deadline, calendar, known)
+    year = overtime_year(records, today)
 
     futures = simulate(a, known, len(calendar), runs)
     totals = [futures.made(o).cumsum(axis=0) for o in OVERTIME_CHOICES]
-    results = [outlook(total, ahead, quantity, 0, quantity, calendar, deadline, o) for o, total in zip(OVERTIME_CHOICES, totals, strict=True)]
+    results = [
+        outlook(total, ahead, quantity, 0, quantity, calendar, deadline, o, year.left_this_year)
+        for o, total in zip(OVERTIME_CHOICES, totals, strict=True)
+    ]
     chosen, finish = results[overtime]
     starts = day_index(finish_index(totals[overtime], ahead), 50) if ahead else len(calendar)
     finish_days, not_finished = finish_counts(finish, calendar)
@@ -529,6 +559,7 @@ def check_order(
         finish_days=finish_days,
         not_finished=not_finished,
         what_ifs=[o for o, _ in results],
+        overtime_year=year,
         runs=runs,
         assumptions=a,
     )
