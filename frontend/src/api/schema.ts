@@ -372,6 +372,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/demo/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Demo Day
+         * @description In demo mode, make sure the demo is built for today: the first visit on a new day builds it, later ones find it.
+         *     Outside demo mode, nothing happens. The screens call this before anything else.
+         */
+        post: operations["open_demo_day_api_demo_open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Demo
+         * @description Build the demo again for today, forgetting everything saved since it was built. Only in demo mode.
+         */
+        post: operations["reset_demo_api_demo_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -613,6 +654,27 @@ export interface components {
              * @default 0
              */
             overtime_finished: number;
+        };
+        /**
+         * DemoState
+         * @description Whether this is the public demo, and the day it was built for.
+         */
+        DemoState: {
+            /**
+             * Enabled
+             * @description True on the public demo (LINESATHI_DEMO=1): it opens on a ready-made day and can be reset.
+             */
+            enabled: boolean;
+            /**
+             * Day
+             * @description The day the demo is built for. null outside demo mode.
+             */
+            day: string | null;
+            /**
+             * Built
+             * @description True if this request built it, so the screens should load again.
+             */
+            built: boolean;
         };
         /** DigitReading */
         DigitReading: {
@@ -2401,6 +2463,77 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    open_demo_day_api_demo_open_post: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_demo_api_demo_reset_post: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoState"];
+                };
+            };
+            /** @description Not in demo mode: there's no demo to reset. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

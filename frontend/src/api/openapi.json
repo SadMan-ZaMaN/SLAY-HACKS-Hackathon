@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.13.0"
+    "version": "0.14.0"
   },
   "paths": {
     "/api/health": {
@@ -923,6 +923,95 @@
           }
         }
       }
+    },
+    "/api/demo/open": {
+      "post": {
+        "summary": "Open Demo Day",
+        "description": "In demo mode, make sure the demo is built for today: the first visit on a new day builds it, later ones find it.\nOutside demo mode, nothing happens. The screens call this before anything else.",
+        "operationId": "open_demo_day_api_demo_open_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/reset": {
+      "post": {
+        "summary": "Reset Demo",
+        "description": "Build the demo again for today, forgetting everything saved since it was built. Only in demo mode.",
+        "operationId": "reset_demo_api_demo_reset_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoState"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not in demo mode: there's no demo to reset."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1409,6 +1498,41 @@
           "hours"
         ],
         "title": "DayRecord"
+      },
+      "DemoState": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "True on the public demo (LINESATHI_DEMO=1): it opens on a ready-made day and can be reset."
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day",
+            "description": "The day the demo is built for. null outside demo mode."
+          },
+          "built": {
+            "type": "boolean",
+            "title": "Built",
+            "description": "True if this request built it, so the screens should load again."
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "day",
+          "built"
+        ],
+        "title": "DemoState",
+        "description": "Whether this is the public demo, and the day it was built for."
       },
       "DigitReading": {
         "properties": {

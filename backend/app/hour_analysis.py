@@ -163,7 +163,8 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
     try:
         result = balance_line(
             style, seen, absent, base_plan=base,
-            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0, keep=day.kept),
+            # repeatable: when two moves tie, the same one is suggested on every reload, not one then the other
+            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0, keep=day.kept, repeatable=True),
         )
     except NoFeasiblePlan:
         return None, "no_change_possible"

@@ -43,6 +43,13 @@ class BalanceSettings(PlanRules):
     max_moves: int | None = Field(default=None, ge=0, description="Limit on how many workers may change jobs.")
     output_tolerance: float = Field(default=0.01, ge=0, lt=1, description="Output we give up to save moves (0.01 = 1%).")
     time_limit_seconds: float = Field(default=2.0, gt=0, description="Time limit for each of the three rounds.")
+    repeatable: bool = Field(
+        default=False,
+        description=(
+            "Search with one thread and a fixed seed, so the same question always gets the same answer even when "
+            "several answers are equally good. Slower on big searches; the hourly suggestion (one move) uses it."
+        ),
+    )
     best_output_only: bool = Field(
         default=False,
         description=(
@@ -194,7 +201,11 @@ def balance_line(
     # --- Solve in three rounds --------------------------------------------------
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = settings.time_limit_seconds
-    solver.parameters.num_workers = 8
+    # Eight threads search in parallel and the first good answer wins, so when answers tie the winner
+    # can differ from run to run. One thread with a fixed seed always takes the same path.
+    solver.parameters.num_workers = 1 if settings.repeatable else 8
+    if settings.repeatable:
+        solver.parameters.random_seed = 0
     statuses = []
 
     def solve() -> None:

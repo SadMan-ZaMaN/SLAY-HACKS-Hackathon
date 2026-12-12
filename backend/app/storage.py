@@ -12,6 +12,7 @@ Tables (the exact columns are in migrations/*.sql):
     hours   one row per confirmed hour: where the numbers came from, and when
     counts  pieces each step made in that hour, and what the sheet reader read
     orders  the order the line is sewing: quantity, ship date, the day it started
+    demo    in demo mode, the day the ready-made demo was built for
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from app.line_math import PlanMetrics
 from app.sheet_layout import MAX_HOURS, hour_labels
 
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "linesathi.db"
+DEMO_PATH = DEFAULT_PATH.with_name("demo.db")  # demo mode's own database, so a reset never touches linesathi.db
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
@@ -136,9 +138,11 @@ class Store:
         plan: LinePlan,
         metrics: PlanMetrics,
         kept: list[str] | None = None,
+        at: datetime | None = None,
     ) -> DayRecord:
-        """Saves the morning plan. Starting again replaces it, until the first hour is saved."""
-        now = _now()
+        """Saves the morning plan. Starting again replaces it, until the first hour is saved.
+        `at` is when it was saved (now if None): the demo gives its days a morning's times."""
+        now = _stamp(at)
         kept_json = json.dumps(kept or [])
         with self._transaction() as db:
             row = db.execute("SELECT id FROM days WHERE line_id = ? AND day = ?", (line_id, day.isoformat())).fetchone()
@@ -159,7 +163,9 @@ class Store:
             )
             return _require_day(db, line_id, day)
 
-    def change_plan(self, line_id: str, day: date, from_hour: int, plan: LinePlan, metrics: PlanMetrics) -> DayRecord:
+    def change_plan(
+        self, line_id: str, day: date, from_hour: int, plan: LinePlan, metrics: PlanMetrics, at: datetime | None = None
+    ) -> DayRecord:
         """Puts a new plan in force from an hour that hasn't been counted yet, replacing any plan from that hour on."""
         if not 1 <= from_hour < MAX_HOURS:
             raise ValueError(f"a change starts at hour 1 to {MAX_HOURS - 1}, not {from_hour}; hour 0 is the morning plan")
@@ -175,12 +181,19 @@ class Store:
             db.execute("DELETE FROM plans WHERE day_id = ? AND from_hour >= ?", (day_id, from_hour))
             db.execute(
                 "INSERT INTO plans (day_id, from_hour, reason, plan, metrics, created_at) VALUES (?, ?, 'change', ?, ?, ?)",
-                (day_id, from_hour, plan.model_dump_json(), metrics.model_dump_json(), _now()),
+                (day_id, from_hour, plan.model_dump_json(), metrics.model_dump_json(), _stamp(at)),
             )
             return _require_day(db, line_id, day)
 
     def save_hour(
-        self, line_id: str, day: date, hour: int, source: Source, counts: list[StepCount], unusual: bool = False
+        self,
+        line_id: str,
+        day: date,
+        hour: int,
+        source: Source,
+        counts: list[StepCount],
+        unusual: bool = False,
+        at: datetime | None = None,
     ) -> DayRecord:
         """Saves one hour's confirmed numbers, replacing any saved before for that hour."""
         if not 0 <= hour < MAX_HOURS:
@@ -194,7 +207,7 @@ class Store:
             db.execute("DELETE FROM hours WHERE day_id = ? AND hour = ?", (day_id, hour))
             db.execute(
                 "INSERT INTO hours (day_id, hour, source, unusual, confirmed_at) VALUES (?, ?, ?, ?, ?)",
-                (day_id, hour, source, int(unusual), _now()),
+                (day_id, hour, source, int(unusual), _stamp(at)),
             )
             db.executemany(
                 "INSERT INTO counts (day_id, hour, operation_id, pieces, read_as) VALUES (?, ?, ?, ?, ?)",
@@ -237,6 +250,27 @@ class Store:
             row = db.execute("SELECT * FROM orders WHERE line_id = ? ORDER BY id DESC LIMIT 1", (line_id,)).fetchone()
             return OrderRecord.model_validate(dict(row)) if row else None
 
+    def clear_line(self, line_id: str) -> None:
+        """Forgets everything saved for a line: its days, its orders and its demo mark. Only the demo uses it."""
+        with self._transaction() as db:
+            db.execute("DELETE FROM days WHERE line_id = ?", (line_id,))  # plans, hours and counts go with them
+            db.execute("DELETE FROM orders WHERE line_id = ?", (line_id,))
+            db.execute("DELETE FROM demo WHERE line_id = ?", (line_id,))
+
+    def demo_day(self, line_id: str) -> date | None:
+        """The day the demo was last built for, or None if it never was."""
+        with self._connect() as db:
+            row = db.execute("SELECT day FROM demo WHERE line_id = ?", (line_id,)).fetchone()
+            return date.fromisoformat(row["day"]) if row else None
+
+    def mark_demo(self, line_id: str, day: date) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO demo (line_id, day, built_at) VALUES (?, ?, ?)"
+                " ON CONFLICT (line_id) DO UPDATE SET day = excluded.day, built_at = excluded.built_at",
+                (line_id, day.isoformat(), _now()),
+            )
+
     def delete_day(self, line_id: str, day: date) -> bool:
         """Removes a day and everything saved for it. Returns False if there was nothing to remove."""
         with self._transaction() as db:
@@ -270,10 +304,20 @@ class Store:
             db.execute("COMMIT")
 
 
+def demo_mode() -> bool:
+    """LINESATHI_DEMO=1: the public demo, which opens on a ready-made day and can be reset (app/demo.py)."""
+    return os.environ.get("LINESATHI_DEMO") == "1"
+
+
+def database_path() -> Path:
+    """The file named in LINESATHI_DB, else backend/demo.db in demo mode, else backend/linesathi.db."""
+    return Path(os.environ.get("LINESATHI_DB") or (DEMO_PATH if demo_mode() else DEFAULT_PATH))
+
+
 @lru_cache
 def default_store() -> Store:
-    """The app's database: backend/linesathi.db, or the file named in LINESATHI_DB."""
-    return Store(Path(os.environ.get("LINESATHI_DB") or DEFAULT_PATH))
+    """The app's database (see database_path)."""
+    return Store(database_path())
 
 
 def _migrate(db: sqlite3.Connection) -> None:
@@ -286,6 +330,15 @@ def _migrate(db: sqlite3.Connection) -> None:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _stamp(at: datetime | None) -> str:
+    """A saved time in UTC, like _now(): `at` if given (it must carry its time zone), else now."""
+    if at is None:
+        return _now()
+    if at.tzinfo is None:
+        raise ValueError("a saved time needs its time zone")
+    return at.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
 def _require_day(db: sqlite3.Connection, line_id: str, day: date) -> DayRecord:

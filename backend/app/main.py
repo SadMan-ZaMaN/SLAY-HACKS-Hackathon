@@ -24,15 +24,16 @@ from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
 from app.calibration import CalibrationReport, load_calibration
+from app.demo import build_demo, open_demo
 from app.safeguards import MAX_RECORDED_OVERTIME, ApiCheck, OrderReach, OvertimeYear, TodayCheck, api_check, overtime_year, today_check
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 from app.skill_learning import Learning, LearningSummary, learn
-from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store
+from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store, demo_mode
 from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.13.0")
+app = FastAPI(title="LineSathi API", version="0.14.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -531,3 +532,30 @@ def get_safeguards(store: StoreDep, day: TodayDate) -> SafeguardsReport:
         api=api_check(app.openapi()),
         calibration=load_calibration(),
     )
+
+
+class DemoState(BaseModel):
+    """Whether this is the public demo, and the day it was built for."""
+
+    enabled: bool = Field(description="True on the public demo (LINESATHI_DEMO=1): it opens on a ready-made day and can be reset.")
+    day: date | None = Field(description="The day the demo is built for. null outside demo mode.")
+    built: bool = Field(description="True if this request built it, so the screens should load again.")
+
+
+@app.post("/api/demo/open")
+def open_demo_day(store: StoreDep, day: TodayDate) -> DemoState:
+    """In demo mode, make sure the demo is built for today: the first visit on a new day builds it, later ones find it.
+    Outside demo mode, nothing happens. The screens call this before anything else."""
+    if not demo_mode():
+        return DemoState(enabled=False, day=None, built=False)
+    built = open_demo(store, day)
+    return DemoState(enabled=True, day=day, built=built)
+
+
+@app.post("/api/demo/reset", responses={404: {"description": "Not in demo mode: there's no demo to reset."}})
+def reset_demo(store: StoreDep, day: TodayDate) -> DemoState:
+    """Build the demo again for today, forgetting everything saved since it was built. Only in demo mode."""
+    if not demo_mode():
+        raise HTTPException(status_code=404, detail="This isn't the demo, so there's nothing to reset.")
+    build_demo(store, day)
+    return DemoState(enabled=True, day=day, built=True)
