@@ -44,3 +44,4 @@ export type OvertimeYear = Schemas["OvertimeYear"];
 export type SafeguardsReport = Schemas["SafeguardsReport"];
 export type CalibrationRun = Schemas["CalibrationRun"];
 export type ReliabilityBin = Schemas["ReliabilityBin"];
+export type DemoState = Schemas["DemoState"];

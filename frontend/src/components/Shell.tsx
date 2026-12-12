@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import type { Demo } from "../hooks/useDemo";
 import { todayLabel } from "../lib/format";
 import { setLang, useLang, useText } from "../lib/i18n";
+import { DemoGuide, ShowDemoGuide, useGuideHidden } from "./DemoGuide";
 import { Link } from "./Link";
 
 /** Shared width and side padding, so the top bar, page and footer line up. */
@@ -34,9 +36,19 @@ const TEXT = {
   },
 };
 
-export function Shell({ path, children }: { path: string; children: ReactNode }) {
+interface Props {
+  path: string;
+  /** On the public demo, the guide under the header; null elsewhere, or while the demo is opening. */
+  demo: Extract<Demo, { kind: "on" }> | null;
+  onResetDemo: () => void;
+  children: ReactNode;
+}
+
+export function Shell({ path, demo, onResetDemo, children }: Props) {
   const lang = useLang();
   const t = useText(TEXT);
+  const [guideHidden, setGuideHidden] = useGuideHidden();
+  const currentPage = Math.max(0, PATHS.findIndex((p) => p === path)); // an unknown path shows the morning plan
   return (
     <div className="min-h-dvh">
       <header className="border-b border-hairline bg-ground">
@@ -73,13 +85,27 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
         </div>
       </header>
 
+      {demo && !guideHidden && (
+        <DemoGuide
+          demo={demo}
+          onReset={onResetDemo}
+          onHide={() => setGuideHidden(true)}
+          pages={PATHS.map((pagePath, i) => ({ path: pagePath, label: t.pages[i]?.label ?? pagePath }))}
+          current={currentPage}
+          column={COLUMN}
+        />
+      )}
+
       <main className={`${COLUMN} pt-10 pb-16 lg:pt-16 lg:pb-24`}>{children}</main>
 
       <footer className={`${COLUMN} pb-28 lg:pb-10`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3 border-t border-hairline pt-5">
           <p className="text-[13px] text-muted">{t.sample}</p>
-          <div className="sm:hidden">
-            <LanguageSwitch />
+          <div className="flex items-center gap-5">
+            {demo && guideHidden && <ShowDemoGuide onShow={() => setGuideHidden(false)} />}
+            <div className="sm:hidden">
+              <LanguageSwitch />
+            </div>
           </div>
         </div>
       </footer>

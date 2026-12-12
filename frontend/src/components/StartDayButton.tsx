@@ -1,9 +1,10 @@
-import { Check } from "@phosphor-icons/react";
+import { ArrowRight, Check } from "@phosphor-icons/react";
 import { useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { DayRecord, LinePlan } from "../api/types";
 import { clockTime } from "../lib/format";
 import { useLang, useText } from "../lib/i18n";
+import { Link } from "./Link";
 
 interface Props {
   /** Today as YYYY-MM-DD. */
@@ -37,6 +38,7 @@ const EN = {
   saving: "Saving…",
   update: "Update today's plan",
   start: "Start the day with this plan",
+  toHour: "Go to This hour",
 };
 
 const BN: typeof EN = {
@@ -51,11 +53,25 @@ const BN: typeof EN = {
   saving: "সেভ হচ্ছে…",
   update: "আজকের প্ল্যান বদলান",
   start: "এই প্ল্যান দিয়ে দিন শুরু করুন",
+  toHour: "এই ঘণ্টায় যান",
 };
 
 const TEXT = { en: EN, bn: BN };
 
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "failed"; message: string };
+
+/** Once the day is under way, the next thing to do is count the hour. */
+function ToHour({ label }: { label: string }) {
+  return (
+    <Link
+      href="/hour"
+      className="mt-1 inline-flex min-h-9 items-center gap-1.5 text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current"
+    >
+      {label}
+      <ArrowRight className="size-3.5" aria-hidden="true" />
+    </Link>
+  );
+}
 
 /** Saves the plan on screen as today's plan, so every hour can be checked against it. */
 export function StartDayButton({ day, today, plan, matches, absent, kept, maxMoves, busy, unavailable, onStarted }: Props) {
@@ -86,15 +102,17 @@ export function StartDayButton({ day, today, plan, matches, absent, kept, maxMov
           <span className={`ml-auto text-[13px] whitespace-nowrap text-muted ${lang === "bn" ? "" : "font-mono"}`}>{t.saved(savedAt ?? "")}</span>
         </p>
         <p className="mt-2 text-[13px] text-muted">{t.checkedAgainst}</p>
+        <ToHour label={t.toHour} />
       </div>
     );
   }
 
   if (today && today.hours.length > 0) {
     return (
-      <p className="text-[13px] text-muted">
-        {t.alreadyCounted(savedAt)}
-      </p>
+      <div>
+        <p className="text-[13px] text-muted">{t.alreadyCounted(savedAt)}</p>
+        <ToHour label={t.toHour} />
+      </div>
     );
   }
 

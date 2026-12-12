@@ -2,6 +2,7 @@ import type {
   ChangePlanRequest,
   DayAnalysis,
   DayRecord,
+  DemoState,
   Forecast,
   LineOverview,
   OrderCheck,
@@ -114,4 +115,8 @@ export const api = {
     ),
   /** Every limit the app keeps, with its state today. */
   safeguards: (day: string, signal?: AbortSignal) => request<SafeguardsReport>(`/api/safeguards?${new URLSearchParams({ day })}`, { signal }),
+  /** On the public demo, builds today's demo if it isn't yet. Elsewhere it answers enabled: false and does nothing. */
+  openDemo: (day: string) => request<DemoState>(`/api/demo/open?${new URLSearchParams({ day })}`, { method: "POST" }),
+  /** Starts the demo over: everything saved since it was built is forgotten. */
+  resetDemo: (day: string) => request<DemoState>(`/api/demo/reset?${new URLSearchParams({ day })}`, { method: "POST" }),
 };
