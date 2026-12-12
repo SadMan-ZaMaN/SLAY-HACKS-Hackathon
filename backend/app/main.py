@@ -24,7 +24,7 @@ from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
 from app.calibration import CalibrationReport, load_calibration
-from app.demo import build_demo, open_demo
+from app.demo import SampleUnavailable, build_demo, open_demo, sample_photo
 from app.safeguards import MAX_RECORDED_OVERTIME, ApiCheck, OrderReach, OvertimeYear, TodayCheck, api_check, overtime_year, today_check
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
@@ -33,7 +33,7 @@ from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store, demo_mode
 from app.work_calendar import MAX_OVERTIME_HOURS
 
-app = FastAPI(title="LineSathi API", version="0.14.0")
+app = FastAPI(title="LineSathi API", version="0.15.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB
 
@@ -559,3 +559,27 @@ def reset_demo(store: StoreDep, day: TodayDate) -> DemoState:
         raise HTTPException(status_code=404, detail="This isn't the demo, so there's nothing to reset.")
     build_demo(store, day)
     return DemoState(enabled=True, day=day, built=True)
+
+
+@app.get(
+    "/api/demo/sample-photo",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/jpeg": {}}, "description": "The photo. Its X-Sample-Hour header is the hour it shows."},
+        404: {"description": "Not in demo mode."},
+        409: {"description": "No next hour to photograph: today isn't started, or every hour is saved."},
+    },
+)
+async def demo_sample_photo(store: StoreDep, day: TodayDate) -> Response:
+    """In demo mode, a phone photo of today's sheet after the next hour, drawn by the app, for trying the
+    reader without a printed sheet. Send it to POST /api/days/{day}/photo like any photo.
+
+    The next hour's numbers are what the demo's pretend line makes under the plan in force then; the
+    handwriting is digits from MNIST's test set (Yann LeCun and Corinna Cortes, CC BY-SA 3.0)."""
+    if not demo_mode():
+        raise HTTPException(status_code=404, detail="This isn't the demo, so there's no sample photo.")
+    try:
+        photo, hour = await run_in_threadpool(sample_photo, store, day)
+    except SampleUnavailable as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return Response(photo, media_type="image/jpeg", headers={"X-Sample-Hour": str(hour), "Cache-Control": "no-store"})

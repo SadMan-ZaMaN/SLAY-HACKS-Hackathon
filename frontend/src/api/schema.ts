@@ -413,6 +413,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/demo/sample-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Sample Photo
+         * @description In demo mode, a phone photo of today's sheet after the next hour, drawn by the app, for trying the
+         *     reader without a printed sheet. Send it to POST /api/days/{day}/photo like any photo.
+         *
+         *     The next hour's numbers are what the demo's pretend line makes under the plan in force then; the
+         *     handwriting is digits from MNIST's test set (Yann LeCun and Corinna Cortes, CC BY-SA 3.0).
+         */
+        get: operations["demo_sample_photo_api_demo_sample_photo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2521,6 +2545,52 @@ export interface operations {
             };
             /** @description Not in demo mode: there's no demo to reset. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    demo_sample_photo_api_demo_sample_photo_get: {
+        parameters: {
+            query: {
+                /** @description Today, in the factory's time zone. */
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The photo. Its X-Sample-Hour header is the hour it shows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Not in demo mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No next hour to photograph: today isn't started, or every hour is saved. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -8,12 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.data_loader import load_line, load_style
-from app.demo import build_demo, load_demo, ship_date
+from app.demo import WOBBLE, build_demo, load_demo, sample_hour, sample_photo, ship_date, work_hour
+from app.digit_model import load_digit_model
 from app.hour_analysis import analyse_day
-from app.line_math import validate_plan
+from app.hour_review import review_photo
+from app.line_math import evaluate_plan, validate_plan
 from app.main import app
 from app.safeguards import today_check
-from app.sheet_layout import MAX_HOURS
+from app.sheet_layout import MAX_HOURS, layout_for
 from app.skill_learning import learn
 from app.storage import DEMO_PATH, database_path
 from app.work_calendar import WEEKLY_DAY_OFF, is_working_day
@@ -153,6 +155,54 @@ def test_the_order_is_worth_a_question(store):
     assert all(w["within_yearly_limit"] for w in f["what_ifs"])
 
 
+# --- The sample photo --------------------------------------------------------------
+
+
+def real_line():
+    line = load_line()
+    real = load_demo().real_today
+    return line.model_copy(update={"workers": [w.model_copy(update={"skills": real[w.id]}) for w in line.workers]})
+
+
+def test_the_real_speeds_made_todays_counted_hours():
+    """The pretend line's real speeds, kept for the sample photo, are the ones today's two hours were made
+    with: every step's count is within the hourly wobble of what they make under the morning plan (give or
+    take the whole pieces each step rounds down to)."""
+    style, demo = load_style(), load_demo()
+    today = demo.days[-1]
+    flow = work_hour(style, real_line(), today.plan, {op.id: 1.0 for op in style.operations})
+    for hour in today.hours:
+        for count, expected in zip(hour.pieces, flow, strict=True):
+            assert abs(count - expected.pieces) <= expected.pieces * WOBBLE + 2
+
+
+def test_the_sample_photo_reads_as_the_next_hour(store):
+    """Drawn with MNIST handwriting the reader never trained on, the photo reads back as the pretend line's
+    10–11: every number right, or flagged for the supervisor to check. The saved hours are on it too."""
+    style, line = load_style(), load_line()
+    build_demo(store, MONDAY)
+    photo, hour = sample_photo(store, MONDAY)
+    day = store.get_day(line.id, MONDAY)
+    assert hour == 2 and photo[:2] == b"\xff\xd8"  # a JPEG
+    review = review_photo(photo, layout_for(style, line), load_digit_model(), day)
+    assert review.already_saved == [0, 1] and [h.hour for h in review.hours] == [2]
+    truth = {c.operation_id: c.pieces for c in sample_hour(style, line, load_demo(), day, 2)}
+    cells = review.hours[0].cells
+    assert all(c.value == truth[c.operation_id] or c.needs_check for c in cells)
+    assert sum(c.needs_check for c in cells) <= 3, "a few to check, not a sheet's worth"
+
+
+def test_after_the_suggested_change_the_next_hour_keeps_its_promise(store):
+    """Make the change This hour suggests, and the photo's next hour shows the line making what it said."""
+    style, line = load_style(), load_line()
+    build_demo(store, MONDAY)
+    speeds = speeds_before(store, MONDAY).line
+    s = analyse_day(style, speeds, store.get_day(line.id, MONDAY)).suggestion
+    store.change_plan(line.id, MONDAY, s.from_hour, s.plan, evaluate_plan(style, speeds, s.plan))
+    made = sample_hour(style, line, load_demo(), store.get_day(line.id, MONDAY), s.from_hour)
+    assert made[-1].pieces == pytest.approx(s.expected_after, rel=WOBBLE + 0.01)
+
+
 # --- The API ---------------------------------------------------------------------
 
 
@@ -189,6 +239,27 @@ def test_reset_starts_the_demo_over(store, demo_mode):
     answer = client.post("/api/demo/reset", params={"day": MONDAY.isoformat()})
     assert answer.json() == {"enabled": True, "day": "2026-12-14", "built": True}
     assert len(store.get_day(line.id, MONDAY).hours) == 2
+
+
+def test_api_sample_photo(store, demo_mode):
+    line = load_line()
+    url, day = "/api/demo/sample-photo", {"day": MONDAY.isoformat()}
+    assert client.get(url, params=day).status_code == 409, "today isn't started: no sheet yet"
+    client.post("/api/demo/open", params=day)
+    answer = client.get(url, params=day)
+    assert answer.status_code == 200 and answer.headers["content-type"] == "image/jpeg"
+    assert answer.headers["x-sample-hour"] == "2" and answer.headers["cache-control"] == "no-store"
+
+    counts = [{"operation_id": op.id, "pieces": 120} for op in load_style().operations]
+    for hour in range(2, MAX_HOURS):
+        client.put(f"/api/days/{MONDAY}/hours/{hour}", json={"source": "typed", "counts": counts})
+    assert len(store.get_day(line.id, MONDAY).hours) == MAX_HOURS
+    assert client.get(url, params=day).status_code == 409, "every hour saved: no next hour"
+
+
+def test_api_no_sample_photo_outside_demo_mode(store, monkeypatch):
+    monkeypatch.delenv("LINESATHI_DEMO", raising=False)
+    assert client.get("/api/demo/sample-photo", params={"day": MONDAY.isoformat()}).status_code == 404
 
 
 def test_demo_mode_keeps_its_own_database(monkeypatch):

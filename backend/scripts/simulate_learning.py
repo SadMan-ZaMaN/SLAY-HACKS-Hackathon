@@ -31,16 +31,15 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))  # so `app` can be imported when run as a script
 
 from app.data_loader import load_line, load_style  # noqa: E402
-from app.domain import Line, LinePlan, Style  # noqa: E402
-from app.line_math import operation_capacities  # noqa: E402
+from app.demo import WOBBLE, work_hour  # noqa: E402  (a step's hourly wobble; one hour on a pretend line)
+from app.domain import Line  # noqa: E402
 from app.optimizer import NoFeasiblePlan, balance_line  # noqa: E402
 from app.sheet_layout import MAX_HOURS  # noqa: E402
 from app.skill_learning import learn  # noqa: E402
-from app.storage import StepCount, Store  # noqa: E402
+from app.storage import Store  # noqa: E402
 
 FIRST_DAY = date(2026, 12, 1)
 FILE_IS_OFF_BY = 0.15  # everyone's real speed: the file's x 0.85 to 1.15
-WOBBLE = 0.04  # a step's speed changes by up to 4% from hour to hour
 SURPRISES = {  # (worker, job): real speed as a share of the file's
     ("W04", 4): 0.70,  # placket rolling
     ("W24", 19): 0.75,  # cuff joining
@@ -59,15 +58,6 @@ def pretend_line(line: Line, rng: random.Random) -> Line:
                 skills[op] = w.skills[op] * factor
         workers.append(w.model_copy(update={"skills": skills}))
     return line.model_copy(update={"workers": workers})
-
-
-def work_hour(style: Style, real: Line, plan: LinePlan, wobble: dict[int, float]) -> list[StepCount]:
-    """Each step makes what its people really can, or what reaches it, whichever is less."""
-    flow, counts = float("inf"), []
-    for c in operation_capacities(style, real, plan):
-        flow = min(flow, c.capacity * wobble[c.operation_id])
-        counts.append(StepCount(operation_id=c.operation_id, pieces=min(999, int(flow))))
-    return counts
 
 
 def main() -> None:

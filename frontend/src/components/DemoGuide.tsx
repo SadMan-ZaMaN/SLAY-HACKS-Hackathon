@@ -11,7 +11,7 @@ const EN = {
   steps: "The demo, step by step",
   hints: [
     "Three people are absent this morning, and without moves the line would stop. See the plan that keeps it running, or tap a name to mark someone else absent.",
-    "One worker is having a slow day, and the line fell short of its target. See where, then make the one change that wins it back.",
+    "One worker is having a slow day, and the line fell short of its target. See where, and make the change that helps most. Then try a sample photo of the next hour.",
     "Will the order ship on time? See its chance from 5,000 simulated futures, and what overtime would change.",
     "What the app won't do, whatever the order needs, and the state of each limit today.",
   ],
@@ -32,7 +32,7 @@ const BN: typeof EN = {
   steps: "ডেমো, ধাপে ধাপে",
   hints: [
     "আজ সকালে তিনজন অনুপস্থিত, আর কাউকে না সরালে লাইন থেমে যেত। যে প্ল্যান লাইন চালু রাখে তা দেখুন, অথবা কোনো নামে চাপ দিয়ে আরেকজনকে অনুপস্থিত দেখান।",
-    "একজন কর্মীর আজ কাজ ধীর, তাই লাইন লক্ষ্যের চেয়ে কম বানিয়েছে। কোথায় আটকেছে দেখুন, তারপর যে একটি বদল ঘাটতি পুষিয়ে দেয় সেটি করুন।",
+    "একজন কর্মীর আজ কাজ ধীর, তাই লাইন লক্ষ্যের চেয়ে কম বানিয়েছে। কোথায় আটকেছে দেখুন, আর যে বদলে সবচেয়ে বেশি লাভ সেটি করুন। তারপর পরের ঘণ্টার একটি নমুনা ছবি দিয়ে দেখুন।",
     "অর্ডার কি সময়মতো যাবে? 5,000টি সম্ভাব্য ভবিষ্যৎ থেকে এর সম্ভাবনা দেখুন, আর ওভারটাইমে কী বদলায়।",
     "অর্ডারে যা-ই লাগুক, অ্যাপ যা করবে না, আর আজ প্রতিটি সীমার অবস্থা।",
   ],

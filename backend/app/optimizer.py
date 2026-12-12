@@ -35,6 +35,7 @@ from app.line_math import (
 
 STEPS_PER_HOUR = 20  # shares are chosen in 5% steps, which a supervisor can actually follow
 SCALE = 100  # capacities are counted in hundredths of a piece, because the solver only uses whole numbers
+WALL_CLOCK_MARGIN = 10  # a repeatable search is limited by work; the clock stops it only if something is badly wrong
 
 
 class BalanceSettings(PlanRules):
@@ -42,12 +43,20 @@ class BalanceSettings(PlanRules):
 
     max_moves: int | None = Field(default=None, ge=0, description="Limit on how many workers may change jobs.")
     output_tolerance: float = Field(default=0.01, ge=0, lt=1, description="Output we give up to save moves (0.01 = 1%).")
-    time_limit_seconds: float = Field(default=2.0, gt=0, description="Time limit for each of the three rounds.")
+    time_limit_seconds: float = Field(
+        default=2.0,
+        gt=0,
+        description=(
+            "Time limit for each of the three rounds. With repeatable, a limit on the solver's work instead "
+            "(deterministic time: about this many seconds on a typical machine), with the clock only as a safety net."
+        ),
+    )
     repeatable: bool = Field(
         default=False,
         description=(
-            "Search with one thread and a fixed seed, so the same question always gets the same answer even when "
-            "several answers are equally good. Slower on big searches; the hourly suggestion (one move) uses it."
+            "Search with one thread and a fixed seed, and limit work rather than seconds, so the same question always "
+            "gets the same answer: even when several answers are equally good, and even on a busy or slow machine. "
+            "Slower on big searches; the hourly suggestion (one move) uses it."
         ),
     )
     best_output_only: bool = Field(
@@ -200,12 +209,18 @@ def balance_line(
 
     # --- Solve in three rounds --------------------------------------------------
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = settings.time_limit_seconds
     # Eight threads search in parallel and the first good answer wins, so when answers tie the winner
     # can differ from run to run. One thread with a fixed seed always takes the same path.
     solver.parameters.num_workers = 1 if settings.repeatable else 8
     if settings.repeatable:
         solver.parameters.random_seed = 0
+        # A limit in seconds stops a search at a different point on a busy or slower machine, and so can
+        # change the answer. A limit on work (deterministic time) stops it at the same point everywhere;
+        # the clock stays only as a safety net.
+        solver.parameters.max_deterministic_time = settings.time_limit_seconds
+        solver.parameters.max_time_in_seconds = settings.time_limit_seconds * WALL_CLOCK_MARGIN
+    else:
+        solver.parameters.max_time_in_seconds = settings.time_limit_seconds
     statuses = []
 
     def solve() -> None:

@@ -6,7 +6,7 @@ const MAX_SIDE = 3200; // the reader shrinks anything bigger to this anyway
  * sees exactly what it would have seen. Falls back to the original file if
  * the browser can't decode it (the server then explains what's wrong).
  */
-export async function shrinkPhoto(file: File): Promise<Blob> {
+export async function shrinkPhoto(file: Blob): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));

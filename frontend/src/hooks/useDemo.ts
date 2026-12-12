@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { localIsoDate } from "../lib/format";
 import { navigate } from "../lib/route";
@@ -10,6 +10,9 @@ export type Demo =
   | { kind: "off" }
   /** The public demo. `round` goes up with each reset, so the pages load again. */
   | { kind: "on"; round: number; resetting: boolean; failed: boolean };
+
+/** True on the public demo, for the few things only it offers (a sample photo on This hour). */
+export const DemoOn = createContext(false);
 
 /**
  * On the public demo, today's ready-made day is built before any page loads its data,

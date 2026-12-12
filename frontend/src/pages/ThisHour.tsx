@@ -1,5 +1,5 @@
 import { Check } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { DayAnalysis, DayRecord, HourRecord, HourReview, Suggestion } from "../api/types";
 import { AnalysisPanel } from "../components/AnalysisPanel";
@@ -9,6 +9,7 @@ import { Link } from "../components/Link";
 import { Notice } from "../components/Notice";
 import { OvertimeToday } from "../components/OvertimeToday";
 import { RetryButton } from "../components/RetryButton";
+import { DemoOn } from "../hooks/useDemo";
 import { useLineData, type LineData } from "../hooks/useLineData";
 import { joinNames } from "../lib/format";
 import { useLang, useText } from "../lib/i18n";
@@ -40,6 +41,14 @@ const EN = {
   typeIn: "Type the numbers in",
   reading: "Reading the sheet…",
   photograph: "Photograph the sheet",
+  noSheet: "No sheet to hand?",
+  trySample: "Try a sample photo",
+  drawing: "Drawing a sample photo…",
+  cantSample: "Couldn't make a sample photo",
+  sampleAlt: (hour: string) => `A sample photo of today's sheet, with ${hour} filled in`,
+  sampleCaption:
+    "Sample photo, drawn by the app: today's printed sheet, written in with handwritten digits the reader never learned from (MNIST, by Yann LeCun and Corinna Cortes, CC BY-SA 3.0).",
+  openPhoto: "Open the photo",
   notStarted: "Today hasn't started yet",
   notStartedBody: "Choose today's plan on the morning screen and press Start the day. Then come back here at the end of each hour.",
   goMorning: "Go to the morning plan",
@@ -70,6 +79,14 @@ const BN: typeof EN = {
   typeIn: "সংখ্যা হাতে লিখুন",
   reading: "শিট পড়া হচ্ছে…",
   photograph: "শিটের ছবি তুলুন",
+  noSheet: "হাতের কাছে শিট নেই?",
+  trySample: "একটি নমুনা ছবি দিয়ে দেখুন",
+  drawing: "নমুনা ছবি আঁকা হচ্ছে…",
+  cantSample: "নমুনা ছবি বানানো গেল না",
+  sampleAlt: (hour: string) => `আজকের শিটের নমুনা ছবি, ${hour} পূরণ করা`,
+  sampleCaption:
+    "অ্যাপের আঁকা নমুনা ছবি: আজকের ছাপানো শিট, এমন হাতে লেখা সংখ্যায় পূরণ করা যা রিডার আগে কখনো দেখেনি (MNIST, Yann LeCun ও Corinna Cortes, CC BY-SA 3.0)।",
+  openPhoto: "ছবিটি খুলুন",
   notStarted: "আজকের দিন এখনো শুরু হয়নি",
   notStartedBody: "সকালের স্ক্রিনে আজকের প্ল্যান বেছে নিয়ে “এই প্ল্যান দিয়ে দিন শুরু করুন” চাপুন। তারপর প্রতি ঘণ্টার শেষে এখানে ফিরে আসুন।",
   goMorning: "সকালের প্ল্যানে যান",
@@ -100,6 +117,9 @@ type Mode =
 
 type Message = { kind: "saved"; text: string } | { kind: "problem"; title: string; text: string };
 
+/** On the demo: the drawn photo being read or checked, shown so the visitor sees what was "photographed". */
+type Sample = { url: string; hour: string };
+
 function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRecord }) {
   const { style, overview, day } = data;
   const labels = overview.hour_labels;
@@ -110,6 +130,12 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const [message, setMessage] = useState<Message | null>(null);
   const savedInThisRound = useRef<string[]>([]);
   const [analysis, setAnalysis] = useState<DayAnalysis | null>(null);
+  const demoOn = useContext(DemoOn);
+  const [drawing, setDrawing] = useState(false);
+  const [sample, setSample] = useState<Sample | null>(null);
+
+  // A drawn photo lives in the browser's memory until it's let go
+  useEffect(() => () => (sample ? URL.revokeObjectURL(sample.url) : undefined), [sample]);
 
   // A fresh analysis whenever the day changes: an hour saved, or the plan changed.
   useEffect(() => {
@@ -134,12 +160,14 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const labelOf = (hour: number) => labels[hour] ?? t.hourName(hour + 1);
   const planFor = (hour: number) => (today.plans.filter((p) => p.from_hour <= hour).at(-1) ?? today.plans[0])?.plan ?? { allocations: {} };
 
-  async function readPhoto(file: File) {
+  async function readPhoto(file: Blob, drawn: Sample | null = null) {
     setMode({ kind: "reading" });
     setMessage(null);
+    setSample(drawn);
     try {
       const review = await api.reviewPhoto(day, await shrinkPhoto(file));
       if (review.hours.length === 0) {
+        setSample(null);
         const done = review.already_saved.map(labelOf);
         setMessage({
           kind: "problem",
@@ -154,6 +182,21 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
     } catch (error) {
       setMessage({ kind: "problem", title: t.cantRead, text: error instanceof ApiError ? error.message : t.tryAgain });
       setMode({ kind: "overview" });
+      setSample(null);
+    }
+  }
+
+  /** The demo's way to try the reader without a printed sheet: the server draws the next hour's photo. */
+  async function trySample(hour: number) {
+    setDrawing(true);
+    setMessage(null);
+    try {
+      const photo = await api.demoSamplePhoto(day);
+      setDrawing(false);
+      await readPhoto(photo, { url: URL.createObjectURL(photo), hour: labelOf(hour) });
+    } catch (error) {
+      setDrawing(false);
+      setMessage({ kind: "problem", title: t.cantSample, text: error instanceof ApiError ? error.message : t.tryAgain });
     }
   }
 
@@ -184,6 +227,7 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       setMode({ ...mode, index: mode.index + 1 });
     } else {
       setMode({ kind: "overview" });
+      setSample(null);
       setMessage({ kind: "saved", text: t.saved(savedInThisRound.current) });
     }
   }
@@ -191,19 +235,23 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const draft = mode.kind === "review" ? mode.queue[mode.index] : undefined;
   if (mode.kind === "review" && draft) {
     return (
-      <HourReviewForm
-        key={draft.hour}
-        draft={draft}
-        position={mode.queue.length > 1 ? { index: mode.index + 1, of: mode.queue.length } : null}
-        style={style}
-        plan={planFor(draft.hour)}
-        workerName={workerName}
-        onSave={save}
-        onCancel={() => {
-          setMode({ kind: "overview" });
-          if (savedInThisRound.current.length > 0) setMessage({ kind: "saved", text: t.saved(savedInThisRound.current) });
-        }}
-      />
+      <>
+        {sample && <SamplePhoto sample={sample} compact />}
+        <HourReviewForm
+          key={draft.hour}
+          draft={draft}
+          position={mode.queue.length > 1 ? { index: mode.index + 1, of: mode.queue.length } : null}
+          style={style}
+          plan={planFor(draft.hour)}
+          workerName={workerName}
+          onSave={save}
+          onCancel={() => {
+            setMode({ kind: "overview" });
+            setSample(null);
+            if (savedInThisRound.current.length > 0) setMessage({ kind: "saved", text: t.saved(savedInThisRound.current) });
+          }}
+        />
+      </>
     );
   }
 
@@ -229,16 +277,31 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
         <p className="mt-7 max-w-[52ch] text-lg text-muted">{summary}</p>
 
         <div className="mt-8 flex max-w-xl flex-col gap-3 sm:flex-row">
-          <PhotoButton reading={mode.kind === "reading"} onPick={readPhoto} />
+          <PhotoButton reading={mode.kind === "reading"} disabled={drawing} onPick={(file) => readPhoto(file)} />
           <button
             type="button"
             onClick={() => typeHour(next === -1 ? labels.length - 1 : next)}
-            disabled={mode.kind === "reading"}
+            disabled={mode.kind === "reading" || drawing}
             className="flex-1 cursor-pointer border border-ink px-4 py-3 text-[15px] font-medium hover:bg-wash disabled:cursor-default disabled:opacity-50"
           >
             {t.typeIn}
           </button>
         </div>
+
+        {demoOn && next !== -1 && (
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 text-[15px] text-muted">
+            {t.noSheet}
+            <button
+              type="button"
+              onClick={() => trySample(next)}
+              disabled={mode.kind === "reading" || drawing}
+              className="inline-flex min-h-11 cursor-pointer items-center font-medium text-ink underline decoration-hairline underline-offset-4 hover:decoration-current disabled:cursor-default disabled:opacity-50"
+            >
+              {drawing ? t.drawing : t.trySample}
+            </button>
+          </p>
+        )}
+        {sample && mode.kind === "reading" && <SamplePhoto sample={sample} />}
 
         <div className="mt-6 max-w-xl" aria-live="polite">
           {message?.kind === "saved" && (
@@ -268,8 +331,33 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   );
 }
 
+/**
+ * The demo's drawn photo, so the visitor sees what was "photographed": large while it's read,
+ * small above the numbers to check. Says what it is and where the handwriting comes from.
+ */
+function SamplePhoto({ sample, compact = false }: { sample: Sample; compact?: boolean }) {
+  const t = useText(TEXT);
+  return (
+    <figure className={compact ? "mb-10 flex max-w-3xl items-start gap-4" : "mt-6 max-w-xl"}>
+      <a href={sample.url} target="_blank" rel="noreferrer" className="shrink-0">
+        <img
+          src={sample.url}
+          alt={t.sampleAlt(sample.hour)}
+          className={`border border-hairline ${compact ? "h-24 w-auto" : "max-h-96 w-auto max-w-full"}`}
+        />
+      </a>
+      <figcaption className={`text-[13px] text-muted ${compact ? "" : "mt-2"}`}>
+        {t.sampleCaption}{" "}
+        <a href={sample.url} target="_blank" rel="noreferrer" className="text-ink underline decoration-hairline underline-offset-4 hover:decoration-current">
+          {t.openPhoto}
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+
 /** Opens the camera (or the file picker on a laptop) and hands back the photo. */
-function PhotoButton({ reading, onPick }: { reading: boolean; onPick: (file: File) => void }) {
+function PhotoButton({ reading, disabled = false, onPick }: { reading: boolean; disabled?: boolean; onPick: (file: File) => void }) {
   const t = useText(TEXT);
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -277,7 +365,7 @@ function PhotoButton({ reading, onPick }: { reading: boolean; onPick: (file: Fil
       <button
         type="button"
         onClick={() => input.current?.click()}
-        disabled={reading}
+        disabled={reading || disabled}
         className="flex-1 cursor-pointer bg-ink px-4 py-3 text-[15px] font-medium text-ground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60"
       >
         {reading ? t.reading : t.photograph}

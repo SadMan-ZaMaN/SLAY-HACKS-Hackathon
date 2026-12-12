@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LineSathi API",
-    "version": "0.14.0"
+    "version": "0.15.0"
   },
   "paths": {
     "/api/health": {
@@ -999,6 +999,51 @@
           },
           "404": {
             "description": "Not in demo mode: there's no demo to reset."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/sample-photo": {
+      "get": {
+        "summary": "Demo Sample Photo",
+        "description": "In demo mode, a phone photo of today's sheet after the next hour, drawn by the app, for trying the\nreader without a printed sheet. Send it to POST /api/days/{day}/photo like any photo.\n\nThe next hour's numbers are what the demo's pretend line makes under the plan in force then; the\nhandwriting is digits from MNIST's test set (Yann LeCun and Corinna Cortes, CC BY-SA 3.0).",
+        "operationId": "demo_sample_photo_api_demo_sample_photo_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Today, in the factory's time zone.",
+              "title": "Day"
+            },
+            "description": "Today, in the factory's time zone."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo. Its X-Sample-Hour header is the hour it shows.",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "description": "Not in demo mode."
+          },
+          "409": {
+            "description": "No next hour to photograph: today isn't started, or every hour is saved."
           },
           "422": {
             "description": "Validation Error",

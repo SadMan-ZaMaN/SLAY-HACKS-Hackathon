@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { Shell } from "./components/Shell";
-import { useDemo } from "./hooks/useDemo";
+import { DemoOn, useDemo } from "./hooks/useDemo";
 import { usePath } from "./lib/route";
 import { MorningPlan } from "./pages/MorningPlan";
 import { Order } from "./pages/Order";
@@ -18,7 +18,9 @@ export function App() {
         <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-busy="true" />
       ) : (
         // A new round after a reset: the page starts again and loads the fresh demo
-        <Fragment key={demo.kind === "on" ? demo.round : "app"}>{page}</Fragment>
+        <DemoOn value={demo.kind === "on"}>
+          <Fragment key={demo.kind === "on" ? demo.round : "app"}>{page}</Fragment>
+        </DemoOn>
       )}
     </Shell>
   );

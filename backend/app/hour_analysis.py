@@ -9,10 +9,14 @@ For each saved hour:
   slowest, the earliest is the cause.
 
 For the latest hour, one suggested change for the next hour:
-1. Take the speed the bottleneck really showed. It wasn't waiting for work (it's
-   the slowest), so its count is what its people can actually do right now. Scale
-   their speed on that step to match. The line passed in already has the speeds
-   learned on earlier days (skill_learning.py); this hour adjusts them for today.
+1. Take the speeds the hour really showed. The bottleneck wasn't waiting for work
+   (it's the slowest), so its count is what its people can actually do right now.
+   Neither was any step that made clearly fewer than the step before it (the same
+   rule speed learning uses, skill_learning.trusted_steps): work was left over, so
+   its people worked flat out. Scale their speed on those steps to match. Without
+   that, fixing the slowest step would promise more than the next-slowest one
+   showed it can make. The line passed in already has the speeds learned on
+   earlier days (skill_learning.py); this hour adjusts them for today.
 2. Ask the optimizer for the best plan that changes **one person**, starting from
    the plan in force, with everyone else exactly where they are.
 3. Suggest it only if it adds at least MIN_GAIN shirts an hour.
@@ -29,7 +33,7 @@ from app.hour_review import plan_in_force
 from app.line_math import Move, evaluate_plan, operation_capacities
 from app.optimizer import BalanceSettings, NoFeasiblePlan, balance_line
 from app.sheet_layout import MAX_HOURS, hour_labels
-from app.skill_learning import SPEED_LIMITS
+from app.skill_learning import SPEED_LIMITS, trusted_steps
 from app.storage import DayRecord, HourRecord
 
 NEAR_SLOWEST = 0.05  # steps within 5% (or 1 piece) of the slowest count as just as slow
@@ -124,20 +128,24 @@ def analyse_hour(style: Style, day: DayRecord, hour: HourRecord) -> HourAnalysis
 
 
 def line_as_seen(style: Style, line: Line, plan: LinePlan, hour: HourAnalysis) -> Line:
-    """The line with its bottleneck workers' speed set to what the hour showed."""
-    step = next(s for s in hour.steps if s.operation_id == hour.bottleneck_operation_id)
-    # Compared with the step's capacity at the speeds in `line`, not the morning's snapshot:
+    """The line with the speeds the hour showed: on the bottleneck, and on every step
+    that made clearly fewer than the step before it (both were working flat out)."""
+    made = {s.operation_id: s.made for s in hour.steps if s.made is not None}
+    shown = set(trusted_steps(style, made))
+    if hour.bottleneck_operation_id in made:
+        shown.add(hour.bottleneck_operation_id)
+    # Compared with each step's capacity at the speeds in `line`, not the morning's snapshot:
     # the two differ if an earlier day's hours were saved or corrected since the plan was made.
-    capacity = next(c.capacity for c in operation_capacities(style, line, plan) if c.operation_id == step.operation_id)
-    if step.made is None or capacity <= 0:
-        return line
+    capacity = {c.operation_id: c.capacity for c in operation_capacities(style, line, plan)}
     low, high = SPEED_LIMITS
-    factor = min(high, max(low, step.made / capacity))
-    on_step = {w for w, jobs in plan.allocations.items() if step.operation_id in jobs}
-    workers = [
-        w.model_copy(update={"skills": {**w.skills, step.operation_id: w.skills[step.operation_id] * factor}}) if w.id in on_step else w
-        for w in line.workers
-    ]
+    factors = {op: min(high, max(low, made[op] / capacity[op])) for op in shown if capacity.get(op, 0) > 0}
+    if not factors:
+        return line
+    workers = []
+    for w in line.workers:
+        jobs = plan.allocations.get(w.id, {})
+        skills = {op: s * factors[op] if op in factors and op in jobs else s for op, s in w.skills.items()}
+        workers.append(w.model_copy(update={"skills": skills}))
     return line.model_copy(update={"workers": workers})
 
 
@@ -164,7 +172,8 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
         result = balance_line(
             style, seen, absent, base_plan=base,
             # repeatable: when two moves tie, the same one is suggested on every reload, not one then the other
-            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=1.0, keep=day.kept, repeatable=True),
+            # 2.0 units of work a round: about 4x the most a one-move search was seen to need (0.53)
+            settings=BalanceSettings(max_moves=1, keep_unmoved_shares=True, time_limit_seconds=2.0, keep=day.kept, repeatable=True),
         )
     except NoFeasiblePlan:
         return None, "no_change_possible"

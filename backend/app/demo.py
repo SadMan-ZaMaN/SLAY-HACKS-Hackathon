@@ -11,6 +11,8 @@ Opening it on a new day builds the demo for that day:
   two hours counted. One worker is having a slow day, so This hour has a change waiting.
 - An order, PO 4471, due in two weeks of working days: on time only some of the time
   without overtime, which is when the forecast and its what-ifs matter.
+- A sample photo of today's sheet after the next hour, for trying the reader without
+  printing and filling one (sample_photo).
 
 Everything comes from app/data/demo.json, made by scripts/make_demo.py, where days are
 counted in working days before today. Building the demo replays it into the store
@@ -20,6 +22,7 @@ speeds learned before it, so the demo is what the app would have saved.
 
 from __future__ import annotations
 
+import random
 import threading
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -27,15 +30,20 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from app.data_loader import load_line, load_style
-from app.domain import LinePlan
-from app.line_math import evaluate_plan
-from app.sheet_layout import FIRST_HOUR, LUNCH_AFTER
+from app.domain import Line, LinePlan, Style
+from app.hour_review import plan_in_force
+from app.line_math import evaluate_plan, operation_capacities
+from app.sheet_drawing import photograph, render, sample_digits, write_numbers
+from app.sheet_layout import FIRST_HOUR, LUNCH_AFTER, layout_for
+from app.sheet_pdf import build_sheet_pdf
 from app.skill_learning import learn
-from app.storage import StepCount, Store
+from app.storage import DayRecord, StepCount, Store
 from app.work_calendar import previous_working_day, working_days
 
 DEMO_FILE = Path(__file__).parent / "data" / "demo.json"
 FACTORY_TIME = timezone(timedelta(hours=6), "Asia/Dhaka")  # Bangladesh has no daylight saving
+WOBBLE = 0.04  # on the pretend line, a step's speed changes by up to 4% from hour to hour
+SAMPLE_SEED = 4471
 
 
 class DemoHour(BaseModel):
@@ -70,6 +78,23 @@ class Demo(BaseModel):
     made_on: date = Field(description="The 'today' scripts/make_demo.py made it for. It's rebuilt for any other day.")
     days: list[DemoDay] = Field(description="Oldest first; today last.")
     order: DemoOrder
+    real_today: dict[str, dict[int, float]] = Field(
+        description="The pretend line's real speeds today, slow worker included: worker id -> step id -> pieces an hour. "
+        "The app never sees these; the sample photo's next hour is worked out from them."
+    )
+
+
+class SampleUnavailable(Exception):
+    """There's no next hour to photograph: today isn't started, or every hour is saved."""
+
+
+def work_hour(style: Style, real: Line, plan: LinePlan, wobble: dict[int, float]) -> list[StepCount]:
+    """One hour on the pretend line: each step makes what its people really can, or what reaches it, whichever is less."""
+    flow, counts = float("inf"), []
+    for c in operation_capacities(style, real, plan):
+        flow = min(flow, c.capacity * wobble[c.operation_id])
+        counts.append(StepCount(operation_id=c.operation_id, pieces=min(999, int(flow))))
+    return counts
 
 
 def load_demo(path: Path = DEMO_FILE) -> Demo:
@@ -149,3 +174,47 @@ def open_demo(store: Store, today: date) -> bool:
             return False
         build_demo(store, today)
         return True
+
+
+def next_hour(day: DayRecord, hours: int) -> int | None:
+    """The first hour of the day not yet saved, or None if all are."""
+    saved = {h.hour for h in day.hours}
+    return next((h for h in range(hours) if h not in saved), None)
+
+
+def sample_hour(style: Style, line: Line, demo: Demo, day: DayRecord, hour: int) -> list[StepCount]:
+    """What the pretend line makes in `hour`, working to the plan in force then.
+
+    So the photo agrees with what the visitor did: make the suggested change first,
+    and the next hour shows it working."""
+    workers = [w.model_copy(update={"skills": demo.real_today[w.id]}) for w in line.workers if w.id in demo.real_today]
+    real = line.model_copy(update={"workers": workers})
+    rng = random.Random(SAMPLE_SEED * 100 + hour)  # the same hour gives the same numbers every time
+    wobble = {op.id: rng.uniform(1 - WOBBLE, 1 + WOBBLE) for op in style.operations}
+    return work_hour(style, real, plan_in_force(day, hour).plan, wobble)
+
+
+def sample_photo(store: Store, today: date, demo: Demo | None = None) -> tuple[bytes, int]:
+    """A phone photo of today's sheet after the next hour, and that hour.
+
+    The sheet is the one printed with the morning plan. The hours already saved are
+    written in as saved, and the next hour as the pretend line made it. The handwriting
+    is digits from MNIST's test set, by people the reader never learned from, picked
+    at random: the reader is as unsure of some as on a real sheet."""
+    demo = demo or load_demo()
+    style, line = load_style(), load_line()
+    day = store.get_day(line.id, today)
+    if day is None:
+        raise SampleUnavailable("Today hasn't started, so there's no sheet to photograph yet.")
+    layout = layout_for(style, line)
+    hour = next_hour(day, len(layout.hours))
+    if hour is None:
+        raise SampleUnavailable("Every hour of today is saved, so there's no next hour to photograph.")
+
+    row_of = {row.operation_id: r for r, row in enumerate(layout.rows)}
+    values = {(row_of[c.operation_id], h.hour): c.pieces for h in day.hours for c in h.counts if h.hour < len(layout.hours)}
+    values |= {(row_of[c.operation_id], hour): c.pieces for c in sample_hour(style, line, demo, day, hour)}
+
+    blank = render(build_sheet_pdf(style, line, day.plans[0].plan, today))
+    written = write_numbers(blank, layout, values, sample_digits(), seed=SAMPLE_SEED + hour)
+    return photograph(written, seed=SAMPLE_SEED + hour), hour

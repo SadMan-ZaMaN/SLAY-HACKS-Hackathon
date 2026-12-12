@@ -6,9 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.data_loader import load_line, load_style
-from app.hour_analysis import MIN_GAIN, StepResult, analyse_day, real_bottleneck
+from app.hour_analysis import MIN_GAIN, StepResult, analyse_day, line_as_seen, real_bottleneck
 from app.hour_review import plan_in_force
-from app.line_math import evaluate_plan, validate_plan
+from app.line_math import evaluate_plan, operation_capacities, validate_plan
 from app.main import app
 from app.optimizer import BalanceSettings, balance_line
 from app.storage import DayLocked, StepCount
@@ -88,6 +88,33 @@ def test_a_slow_step_shows_up_as_the_real_bottleneck(store):
 
 
 # --- The suggestion ---
+
+
+def test_every_step_that_worked_flat_out_shows_its_speed(store):
+    """Two slow steps in one hour. The later one is the bottleneck, but the earlier one also made clearly
+    fewer than reached it, so it was working flat out too. The suggestion used to take only the bottleneck's
+    speed from the hour, and promised more than the earlier step had just shown it can make (found by the
+    demo's sample photo: 136.7 promised, 119 made)."""
+    style, line = started(store)
+    plan = line.standard_plan
+    metrics = evaluate_plan(style, line, plan)
+    target = metrics.output_per_hour
+    capacity = {c.operation_id: c.capacity for c in metrics.capacities}
+    candidates = [op.id for op in style.operations if op.id != metrics.bottleneck_operation_id and capacity[op.id] <= 1.4 * target]
+    early, late = candidates[1], candidates[-1]
+    slow = {early: 0.9 * target / capacity[early], late: 0.6 * target / capacity[late]}
+    day = store.save_hour(line.id, DAY, 0, "typed", hour_of_work(slow=slow))
+    analysis = analyse_day(style, line, day)
+    [hour] = analysis.hours
+    made = {s.operation_id: s.made for s in hour.steps}
+    assert hour.bottleneck_operation_id == late
+
+    seen = {c.operation_id: c.capacity for c in operation_capacities(style, line_as_seen(style, line, plan, hour), plan)}
+    assert seen[late] == pytest.approx(made[late], abs=1)
+    assert seen[early] == pytest.approx(made[early], abs=1), "the earlier slow step keeps the speed it showed"
+    s = analysis.suggestion
+    assert s is not None
+    assert s.expected_after == pytest.approx(evaluate_plan(style, line_as_seen(style, line, plan, hour), s.plan).output_per_hour, abs=0.1)
 
 
 def test_a_slow_hour_gets_one_change_that_moves_one_person(store):

@@ -86,6 +86,8 @@ export const api = {
   savedPlan: (day: string, signal?: AbortSignal) => request<PlanResponse>(`/api/days/${day}/plan`, { signal }),
   startDay: (day: string, body: StartDayRequest) =>
     request<DayRecord>(`/api/days/${day}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** On the demo: a photo of today's sheet after the next hour, drawn by the server. Read it like any photo. */
+  demoSamplePhoto: (day: string) => requestFile(`/api/demo/sample-photo?day=${day}`),
   /** Reads a photo of today's sheet. Saves nothing: the supervisor checks the numbers first. */
   reviewPhoto: (day: string, photo: Blob) =>
     request<PhotoReview>(`/api/days/${day}/photo`, { method: "POST", body: photo, headers: { "Content-Type": photo.type || "image/jpeg" } }),

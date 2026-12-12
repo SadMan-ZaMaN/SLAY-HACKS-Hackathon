@@ -13,6 +13,11 @@ people really can, or what reaches it. On about half the days the supervisor act
 analysis, accepting the first change it suggests.
 
 Nothing touches backend/linesathi.db: the days are made in a temporary database.
+
+A new run can tell a different story (another slow worker, another suggestion), equally
+real: each morning's plan comes from a search on 8 threads with a time limit, and when
+two plans tie, which one wins depends on timing. The pretend line's speeds don't change
+(they're the seed's first draw), so a committed demo.json can be kept and extended.
 """
 
 from __future__ import annotations
@@ -27,10 +32,10 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))  # so `app` can be imported when run as a script
 
-from simulate_learning import WOBBLE, pretend_line, work_hour  # noqa: E402
+from simulate_learning import pretend_line  # noqa: E402
 
 from app.data_loader import load_line, load_style  # noqa: E402
-from app.demo import DEMO_FILE, Demo, DemoChange, DemoDay, DemoHour, DemoOrder, ship_date, working_days_before  # noqa: E402
+from app.demo import WOBBLE, DEMO_FILE, Demo, DemoChange, DemoDay, DemoHour, DemoOrder, ship_date, work_hour, working_days_before  # noqa: E402
 from app.domain import Line, Style  # noqa: E402
 from app.forecast import forecast, full_line_per_hour, learn_assumptions  # noqa: E402
 from app.hour_analysis import analyse_day  # noqa: E402
@@ -196,10 +201,12 @@ def main() -> None:
 
     ships = ship_date(TODAY, ORDER[2])
     quantity, chances = order_size(store, style, line, TODAY, dates[ORDER[1]], ships)
+    real_today = slower(real, slow, SLOW_TODAY)  # for the sample photo's next hours
     demo = Demo(
         made_on=TODAY,
         days=days,
         order=DemoOrder(reference=ORDER[0], quantity=quantity, started_working_days_ago=ORDER[1], ships_in_working_days=ORDER[2]),
+        real_today={w.id: {op: round(s, 4) for op, s in w.skills.items()} for w in real_today.workers},
     )
     DEMO_FILE.write_text(demo.model_dump_json(indent=1) + "\n", encoding="utf-8")
 
