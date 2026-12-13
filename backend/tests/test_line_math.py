@@ -1,4 +1,4 @@
-"""Tests for the line maths, using the small example from learn/01-domain-concepts.md.
+"""Tests for the line maths, using the small example from chronicle/05-concepts/details/01-domain-concepts.md.
 
 Four operations (SMV 0.5, 1.0, 0.5, 1.0) and four workers who are 100%
 efficient on everything, so the answers can be checked by hand.

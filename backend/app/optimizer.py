@@ -4,7 +4,7 @@ We describe the problem to Google OR-Tools' CP-SAT solver as
   variables   - what share of each worker's hour goes to each operation,
   constraints - the rules a real line must follow,
   objective   - the goal: make the slowest operation as fast as possible,
-and the solver searches for the best values. See learn/02-optimization-concepts.md.
+and the solver searches for the best values. See chronicle/05-concepts/details/02-optimization-concepts.md.
 
 It solves in three rounds:
   1. Find the highest possible output.

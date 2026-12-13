@@ -3,7 +3,7 @@
 These are pure functions (no database, no web), so they are easy to test and
 reuse. The optimizer and the hourly checks build on them.
 
-Key formulas (see learn/01-domain-concepts.md):
+Key formulas (see chronicle/05-concepts/details/01-domain-concepts.md):
     capacity of one worker on one operation = share * 60 / SMV * efficiency
     capacity of an operation = sum over the workers on it
     line output per hour      = the smallest operation capacity (the bottleneck)

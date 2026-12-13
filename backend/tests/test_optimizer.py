@@ -11,7 +11,7 @@ from app.quick_fix import supervisor_quick_fix
 FAST = BalanceSettings(time_limit_seconds=1.0)
 
 
-# --- The small example from learn/01-domain-concepts.md -------------------------
+# --- The small example from chronicle/05-concepts/details/01-domain-concepts.md
 
 
 @pytest.fixture
