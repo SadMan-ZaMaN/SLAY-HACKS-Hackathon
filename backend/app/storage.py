@@ -21,6 +21,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -320,7 +321,19 @@ def default_store() -> Store:
     return Store(database_path())
 
 
+# One migration at a time. The first page sends its requests together, and each thread that opens
+# the store would otherwise read "version 0" before any of them had migrated, then create the same
+# tables twice. The version is read inside the lock, so a thread that waited finds the work done.
+# (This covers the one server process the app runs as; a second process would need the lock in SQLite.)
+_MIGRATING = threading.Lock()
+
+
 def _migrate(db: sqlite3.Connection) -> None:
+    with _MIGRATING:
+        _migrate_now(db)
+
+
+def _migrate_now(db: sqlite3.Connection) -> None:
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version > len(MIGRATIONS):
         raise RuntimeError(f"The database is version {version}, newer than this code ({len(MIGRATIONS)}). Update the app.")

@@ -50,7 +50,7 @@ const BN: typeof EN = {
 
 const TEXT = { en: EN, bn: BN };
 
-const TEXT_BUTTON = "inline-flex min-h-9 cursor-pointer items-center text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current disabled:cursor-default disabled:opacity-50";
+const TEXT_BUTTON = "hit inline-flex min-h-9 cursor-pointer items-center text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current disabled:cursor-default disabled:opacity-50";
 
 /** Whether the visitor hid the guide, kept on the phone like the language. */
 export function useGuideHidden(): [boolean, (hidden: boolean) => void] {
@@ -150,7 +150,7 @@ export function DemoGuide({ demo, onReset, onHide, pages, current, column }: Pro
         <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
           <p className="max-w-[72ch] text-[15px]">{t.hints[current]}</p>
           {next && (
-            <Link href={next.path} className="inline-flex min-h-9 items-center gap-1.5 text-[15px] font-medium underline decoration-hairline underline-offset-4 hover:decoration-current">
+            <Link href={next.path} className="hit inline-flex min-h-9 items-center gap-1.5 text-[15px] font-medium underline decoration-hairline underline-offset-4 hover:decoration-current">
               {t.next(next.label)}
               <ArrowRight size={14} weight="bold" aria-hidden="true" />
             </Link>

@@ -15,7 +15,7 @@ interface Props {
 
 const MOST_HOURS = 6; // the API refuses more: a 14-hour day is a typing mistake
 const INPUT =
-  "w-full border border-hairline bg-ground px-3 py-2.5 font-mono text-[17px] focus:border-ink focus:outline-none aria-[invalid=true]:border-alert";
+  "w-full border border-field bg-ground px-3 py-2.5 font-mono text-[17px] focus:border-ink focus:outline-none aria-[invalid=true]:border-alert";
 const wholeNumber = (text: string) => /^\d+$/.test(text.trim());
 
 const EN = {
@@ -159,7 +159,7 @@ export function OvertimeToday({ day, today, onSaved }: Props) {
             inputMode="numeric"
             autoComplete="off"
             aria-invalid={tried && hoursProblem !== null}
-            aria-describedby="overtime-hours-note"
+            aria-describedby={(tried && hoursProblem) || (hoursValue > 2 && !hoursProblem) ? "overtime-hours-note" : undefined}
             onChange={(e) => setHours(e.target.value.replace(/\s/g, ""))}
           />
           {tried && hoursProblem ? (
@@ -184,7 +184,7 @@ export function OvertimeToday({ day, today, onSaved }: Props) {
             inputMode="numeric"
             autoComplete="off"
             aria-invalid={tried && finishedProblem !== null}
-            aria-describedby="overtime-finished-error"
+            aria-describedby={tried && finishedProblem ? "overtime-finished-error" : undefined}
             onChange={(e) => setFinished(e.target.value.replace(/[\s,]/g, ""))}
           />
           {tried && finishedProblem && (

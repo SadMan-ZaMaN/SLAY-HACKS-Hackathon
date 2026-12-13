@@ -18,18 +18,20 @@
   /* Plex Mono has no Bangla letters: a Bangla word in a figure line falls back to Anek Bangla, not the system font */
   --font-mono: "IBM Plex Mono", "Anek Bangla Variable", ui-monospace, monospace;
 
-  /* Paper and graphite. Every text pair is at least 4.5:1 in both modes. */
+  /* Paper and graphite. Every text pair is at least 4.5:1 in both modes; the edge of a box
+     you type in, like any line that carries meaning, at least 3:1. */
   --color-ground: light-dark(#ffffff, #171717);
   --color-dot: light-dark(#d5d9de, #2a2a2a); /* the pattern-paper grid */
   --color-wash: light-dark(#f3f3f2, #212121); /* hover and loading placeholders */
   --color-hairline: light-dark(#e4e4e4, #2c2c2c);
   --color-ink: light-dark(#262626, #ecebe7);
   --color-muted: light-dark(#6a6a6a, #9b9a96);
+  --color-field: light-dark(#8f8f8f, #6f6f6c); /* the edge of a box you type in */
 
   /* The line profile */
   --color-grid: light-dark(#ececec, #222222);
   --color-used: light-dark(#3a3a3a, #bdbdb8);
-  --color-spare-line: light-dark(#9a9a9a, #6f6f6c); /* dashed outline, like a pattern piece */
+  --color-spare-line: light-dark(#8f8f8f, #6f6f6c); /* dashed outline, like a pattern piece */
 
   /* Chalk red: only for "something is wrong here" (slowest step, absent, the line stops) */
   --color-alert: light-dark(#c4362b, #e0412f);
@@ -51,6 +53,21 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+/* A tap area at least 44 px each way for a small text button or link: an invisible box centred
+   on it, so the layout and the focus ring stay as they are. */
+@utility hit {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* Bangla has no capitals, Plex Mono has no Bangla letters, and letter spacing breaks joined letters:
    in Bangla the small labels use the text face, a touch larger. */
 :lang(bn) .label-mono {
@@ -67,6 +84,12 @@
 html {
   background: var(--color-ground);
   color: var(--color-ink);
+}
+
+/* A bar fixed to the bottom of the screen would cover whatever Tab or a link scrolls to the bottom
+   edge: while one is on the page, things scrolled into view stop above it. */
+html:has([data-bottom-bar]) {
+  scroll-padding-bottom: 9rem;
 }
 
 body {
@@ -93,7 +116,7 @@ body {
 .range {
   appearance: none;
   width: 100%;
-  height: 36px;
+  height: 44px;
   background: transparent;
   cursor: pointer;
 }

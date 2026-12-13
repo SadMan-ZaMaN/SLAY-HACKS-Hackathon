@@ -16,9 +16,8 @@ interface Props {
 const EN = {
   title: "Today's hours",
   hint: "Shirts finished in each saved hour. Tap an hour to type its numbers, or to fix one.",
-  savedUnusual: "saved, unusual",
   saved: "saved",
-  next: "next",
+  shirts: "shirts",
   notYet: "not yet",
   savedShort: "Saved",
   nextShort: "Next",
@@ -28,9 +27,8 @@ const EN = {
 const BN: typeof EN = {
   title: "আজকের ঘণ্টাগুলো",
   hint: "প্রতিটি সেভ করা ঘণ্টায় কত শার্ট শেষ হয়েছে। কোনো ঘণ্টার সংখ্যা লিখতে বা ঠিক করতে সেটিতে চাপুন।",
-  savedUnusual: "সেভ হয়েছে, অস্বাভাবিক",
   saved: "সেভ হয়েছে",
-  next: "পরেরটি",
+  shirts: "শার্ট",
   notYet: "এখনো না",
   savedShort: "সেভ হয়েছে",
   nextShort: "পরেরটি",
@@ -39,7 +37,11 @@ const BN: typeof EN = {
 
 const TEXT = { en: EN, bn: BN };
 
-/** The day's hours, like the columns of the sheet: saved ones ticked, each one tappable. */
+/**
+ * The day's hours, like the columns of the sheet: saved ones ticked, each one tappable.
+ * A button's spoken name is its own text, plus a few hidden words where a tick alone says "saved":
+ * "8–9 saved, 92 shirts". Voice control works by saying what's on the button, so the name starts with it.
+ */
 export function HourStrip({ labels, saved, unusual, next, finished, onPick }: Props) {
   const lang = useLang();
   const t = TEXT[lang];
@@ -57,7 +59,6 @@ export function HourStrip({ labels, saved, unusual, next, finished, onPick }: Pr
               <button
                 type="button"
                 onClick={() => onPick(hour)}
-                aria-label={`${label}, ${isSaved ? (unusual.has(hour) ? t.savedUnusual : t.saved) : hour === next ? t.next : t.notYet}`}
                 className={`flex h-full w-full cursor-pointer flex-col items-start bg-ground px-3 py-3 text-left hover:bg-wash ${
                   hour === next ? "shadow-[inset_0_-2px_0_var(--color-ink)]" : ""
                 }`}
@@ -67,12 +68,23 @@ export function HourStrip({ labels, saved, unusual, next, finished, onPick }: Pr
                   {isSaved ? (
                     <>
                       <Check weight="bold" className="size-3.5 text-ink" aria-hidden="true" />
-                      {finished.get(hour) != null ? <span className="font-mono text-ink">{finished.get(hour)}</span> : t.savedShort}
+                      {finished.get(hour) != null ? (
+                        <span className="font-mono text-ink">
+                          <span className="sr-only">{t.saved}, </span>
+                          {finished.get(hour)}
+                          <span className="sr-only"> {t.shirts}</span>
+                        </span>
+                      ) : (
+                        t.savedShort
+                      )}
                     </>
                   ) : hour === next ? (
                     t.nextShort
                   ) : (
-                    " "
+                    <>
+                      {" "}
+                      <span className="sr-only">{t.notYet}</span>
+                    </>
                   )}
                 </span>
                 {isSaved && unusual.has(hour) && (

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, api } from "../api/client";
 import type { OrderCheck, OrderRecord } from "../api/types";
 import { chance, count, dayLabel } from "../lib/format";
@@ -12,7 +12,7 @@ interface Props {
   current: OrderRecord;
 }
 
-const INPUT = "w-full border border-hairline bg-ground px-3 py-2.5 font-mono text-[17px] focus:border-ink focus:outline-none aria-[invalid=true]:border-alert";
+const INPUT = "w-full border border-field bg-ground px-3 py-2.5 font-mono text-[17px] focus:border-ink focus:outline-none aria-[invalid=true]:border-alert";
 
 /**
  * "Can we take this order?" A buyer asks for some shirts by a date; the answer plays
@@ -25,7 +25,7 @@ export function OrderCheckPanel({ day, overtime, current }: Props) {
   const [asked, setAsked] = useState<{ quantity: number; shipDate: string } | null>(null);
   const [result, setResult] = useState<OrderCheck | null>(null);
   const [loading, setLoading] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<ReactNode>(null);
 
   const quantityProblem = /^\d+$/.test(quantity) && Number(quantity) >= 1 && Number(quantity) <= 1_000_000 ? null : "A whole number of shirts.";
   const dateProblem = shipDate === "" ? "Choose the ship date." : shipDate <= day ? "Choose a day after today." : null;
@@ -44,7 +44,7 @@ export function OrderCheckPanel({ day, overtime, current }: Props) {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setProblem(error instanceof ApiError ? error.message : "Try again.");
+        setProblem(error instanceof ApiError ? <span lang={error.lang}>{error.message}</span> : "Try again.");
         setLoading(false);
       });
     return () => controller.abort();
@@ -79,7 +79,7 @@ export function OrderCheckPanel({ day, overtime, current }: Props) {
             inputMode="numeric"
             autoComplete="off"
             aria-invalid={tried && quantityProblem !== null}
-            aria-describedby="check-quantity-error"
+            aria-describedby={tried && quantityProblem ? "check-quantity-error" : undefined}
             onChange={(e) => setQuantity(e.target.value.replace(/[\s,]/g, ""))}
           />
           {tried && quantityProblem && (
@@ -99,7 +99,7 @@ export function OrderCheckPanel({ day, overtime, current }: Props) {
             value={shipDate}
             min={day}
             aria-invalid={tried && dateProblem !== null}
-            aria-describedby="check-ship-date-error"
+            aria-describedby={tried && dateProblem ? "check-ship-date-error" : undefined}
             onChange={(e) => setShipDate(e.target.value)}
           />
           {tried && dateProblem && (

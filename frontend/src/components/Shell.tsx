@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { Demo } from "../hooks/useDemo";
 import { todayLabel } from "../lib/format";
 import { setLang, useLang, useText } from "../lib/i18n";
@@ -9,6 +9,9 @@ import { Link } from "./Link";
 const COLUMN = "mx-auto w-full max-w-[1160px] px-5 sm:px-8 lg:px-12";
 
 const PATHS = ["/", "/hour", "/order", "/safeguards"] as const;
+
+/** Pages written for the manager and the judges, in English only: marked so, even when the app is in Bangla. */
+const ENGLISH_ONLY = new Set<string>(["/order", "/safeguards"]);
 
 /** label for wide screens, short for a phone's header. */
 const TEXT = {
@@ -22,6 +25,7 @@ const TEXT = {
     line: "Line A",
     style: "Basic polo",
     sample: "Sample data: a real published operation bulletin for a polo shirt, with made-up workers.",
+    skip: "Skip to the page",
   },
   bn: {
     pages: [
@@ -33,6 +37,7 @@ const TEXT = {
     line: "লাইন A",
     style: "বেসিক পোলো",
     sample: "নমুনা ডেটা: একটি পোলো শার্টের প্রকাশিত আসল অপারেশন বুলেটিন; কর্মীরা কাল্পনিক।",
+    skip: "মূল অংশে যান",
   },
 };
 
@@ -49,11 +54,29 @@ export function Shell({ path, demo, onResetDemo, children }: Props) {
   const t = useText(TEXT);
   const [guideHidden, setGuideHidden] = useGuideHidden();
   const currentPage = Math.max(0, PATHS.findIndex((p) => p === path)); // an unknown path shows the morning plan
+  const pageLabel = t.pages[currentPage]?.label;
+
+  // The tab and the browser history name the page, not just the app
+  useEffect(() => {
+    document.title = pageLabel ? `${pageLabel} · LineSathi` : "LineSathi";
+  }, [pageLabel]);
+
   return (
     <div className="min-h-dvh">
+      {/* The first thing Tab reaches: past the header and the demo guide, straight to the page */}
+      <a
+        href="#page"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("page")?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-ink focus:px-4 focus:py-3 focus:text-sm focus:font-medium focus:text-ground"
+      >
+        {t.skip}
+      </a>
       <header className="border-b border-hairline bg-ground">
         <div className={`${COLUMN} flex h-16 items-center gap-5 sm:gap-8`}>
-          <Link href="/" className="flex items-baseline gap-2.5 leading-none">
+          <Link href="/" className="hit flex items-baseline gap-2.5 leading-none">
             <span className="text-[21px] font-bold tracking-[-0.01em] font-stretch-[85%]">LineSathi</span>
             <span lang="bn" className="hidden text-base font-medium text-muted lg:inline">
               লাইনসাথী
@@ -68,7 +91,7 @@ export function Shell({ path, demo, onResetDemo, children }: Props) {
                   key={pagePath}
                   href={pagePath}
                   aria-current={current ? "page" : undefined}
-                  className={`flex items-center border-b-2 pt-0.5 whitespace-nowrap ${current ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
+                  className={`hit flex items-center border-b-2 pt-0.5 whitespace-nowrap ${current ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
                 >
                   <span className="sm:hidden">{page?.short}</span>
                   <span className="hidden sm:inline">{page?.label}</span>
@@ -96,7 +119,9 @@ export function Shell({ path, demo, onResetDemo, children }: Props) {
         />
       )}
 
-      <main className={`${COLUMN} pt-10 pb-16 lg:pt-16 lg:pb-24`}>{children}</main>
+      <main id="page" tabIndex={-1} lang={ENGLISH_ONLY.has(path) ? "en" : undefined} className={`${COLUMN} pt-10 pb-16 focus:outline-none lg:pt-16 lg:pb-24`}>
+        {children}
+      </main>
 
       <footer className={`${COLUMN} pb-28 lg:pb-10`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3 border-t border-hairline pt-5">
@@ -123,7 +148,7 @@ function LanguageSwitch() {
       onClick={() => setLang(other)}
       lang={other}
       aria-label={other === "bn" ? "বাংলায় দেখুন (Switch to Bangla)" : "Switch to English (ইংরেজিতে দেখুন)"}
-      className="cursor-pointer border border-hairline px-3 py-1.5 text-sm leading-none hover:border-ink"
+      className="hit cursor-pointer border border-hairline px-3 py-1.5 text-sm leading-none hover:border-ink"
     >
       {other === "bn" ? "বাংলা" : "English"}
     </button>

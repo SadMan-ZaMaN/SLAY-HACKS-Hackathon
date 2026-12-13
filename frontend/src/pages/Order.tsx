@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, api } from "../api/client";
 import type { Forecast, OrderRecord } from "../api/types";
 import { AssumptionsList } from "../components/AssumptionsList";
@@ -14,14 +14,15 @@ import { RetryButton } from "../components/RetryButton";
 import { chance, count, dayLabel, localIsoDate, workingTimeLeft } from "../lib/format";
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
-const message = (error: unknown) => (error instanceof ApiError ? error.message : String(error));
+/** An error's message, marked with its language: on this English page it may be in Bangla. */
+const message = (error: unknown) => (error instanceof ApiError ? <span lang={error.lang}>{error.message}</span> : String(error));
 
 /** The order screen: set the order, then see its chance to ship on time and what would change it. */
 export function Order() {
   const [day] = useState(() => localIsoDate());
   // undefined while loading; null when no order has been set yet
   const [order, setOrder] = useState<OrderRecord | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
 
@@ -66,7 +67,7 @@ function OrderForecast({ order, day, onChange }: { order: OrderRecord; day: stri
   const [overtime, setOvertime] = useState(0);
   const [forecast, setForecast] = useState<Forecast | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const [attempt, setAttempt] = useState(0);
 
   // A new forecast when the overtime changes. The last one stays on screen, dimmed, until it arrives.
@@ -134,7 +135,7 @@ function OrderForecast({ order, day, onChange }: { order: OrderRecord; day: stri
             <button
               type="button"
               onClick={onChange}
-              className="cursor-pointer text-sm text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink"
+              className="hit cursor-pointer text-sm text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink"
             >
               Change the order
             </button>

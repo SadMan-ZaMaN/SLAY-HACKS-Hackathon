@@ -67,7 +67,7 @@ const BN: typeof EN = {
 
 const TEXT = { en: EN, bn: BN };
 
-const TEXT_BUTTON = "cursor-pointer text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current";
+const TEXT_BUTTON = "hit cursor-pointer text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current";
 
 /**
  * What the supervisor tells each person, numbered in walking order so the

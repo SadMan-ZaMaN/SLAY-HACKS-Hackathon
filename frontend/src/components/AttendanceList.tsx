@@ -62,7 +62,7 @@ export function AttendanceList({ workers, usualJob, absent, onToggle, onEveryone
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
         <p className="text-muted">{t.hint}</p>
         {absent.size > 0 && (
-          <button type="button" onClick={onEveryoneIn} className="cursor-pointer underline decoration-hairline underline-offset-4 hover:decoration-ink">
+          <button type="button" onClick={onEveryoneIn} className="hit cursor-pointer underline decoration-hairline underline-offset-4 hover:decoration-ink">
             {t.everyoneIn}
           </button>
         )}

@@ -47,7 +47,7 @@ export function AssumptionsList({ assumptions: a }: { assumptions: Assumptions }
 
   return (
     <details className="text-sm">
-      <summary className="inline cursor-pointer list-none text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink [&::-webkit-details-marker]:hidden">
+      <summary className="hit inline cursor-pointer list-none text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink [&::-webkit-details-marker]:hidden">
         What the forecast assumes
       </summary>
       <dl className="mt-4 max-w-3xl border-t border-ink">

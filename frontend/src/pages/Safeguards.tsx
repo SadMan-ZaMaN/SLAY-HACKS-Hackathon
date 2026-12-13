@@ -17,7 +17,7 @@ export function Safeguards() {
   const [day] = useState(() => localIsoDate());
   const [report, setReport] = useState<SafeguardsReport | null>(null);
   const [overview, setOverview] = useState<LineOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function Safeguards() {
         setOverview(line);
       })
       .catch((e: unknown) => {
-        if (!isAbort(e)) setError(e instanceof ApiError ? e.message : String(e));
+        if (!isAbort(e)) setError(e instanceof ApiError ? <span lang={e.lang}>{e.message}</span> : String(e));
       });
     return () => controller.abort();
   }, [day, attempt]);

@@ -120,9 +120,9 @@ export function AnalysisPanel({ analysis, labels, opName, workerName, onAccept }
 
   return (
     <section aria-labelledby="analysis-title">
-      <p id="analysis-title" className="label-mono text-muted">
+      <h2 id="analysis-title" className="label-mono text-muted">
         {t.howWent(latest.label)}
-      </p>
+      </h2>
       <p className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="font-mono text-[clamp(3.5rem,8vw,5.5rem)] leading-[0.9] font-medium tracking-[-0.06em]">{latest.finished ?? "–"}</span>
         <span className="text-[clamp(1.25rem,2.2vw,1.625rem)] leading-none font-medium font-stretch-[90%]">{t.shirtsFinished}</span>

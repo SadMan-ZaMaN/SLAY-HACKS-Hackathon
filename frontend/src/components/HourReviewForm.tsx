@@ -229,7 +229,7 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
                   e.preventDefault();
                   inputs.current[i + 1]?.focus();
                 }}
-                className="w-[4.25rem] border border-hairline bg-ground px-2 py-1.5 text-right font-mono text-[17px] tabular-nums focus:border-ink focus:outline-none aria-[invalid=true]:border-alert"
+                className="h-11 w-[4.25rem] border border-field bg-ground px-2 text-right font-mono text-[17px] tabular-nums focus:border-ink focus:outline-none aria-[invalid=true]:border-alert"
               />
             </li>
           );
@@ -250,7 +250,7 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
       </label>
 
       {/* Stays in view at the bottom of a phone screen while scrolling the 33 steps */}
-      <div className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-hairline bg-ground/95 px-5 py-4 backdrop-blur sm:mx-0 sm:px-0">
+      <div data-bottom-bar className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-hairline bg-ground/95 px-5 py-4 backdrop-blur sm:mx-0 sm:px-0">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"

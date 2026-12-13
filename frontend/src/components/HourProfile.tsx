@@ -172,7 +172,7 @@ export function HourProfile({ hour, workerName }: Props) {
       </div>
 
       <details className="mt-6 text-sm">
-        <summary className="inline cursor-pointer list-none text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink [&::-webkit-details-marker]:hidden">
+        <summary className="hit inline cursor-pointer list-none text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink [&::-webkit-details-marker]:hidden">
           {t.asTable}
         </summary>
         <div className="mt-4 max-h-96 overflow-auto">

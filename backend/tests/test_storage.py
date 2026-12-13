@@ -1,5 +1,7 @@
 import re
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
@@ -198,6 +200,25 @@ def test_a_database_from_before_migration_2_is_upgraded_and_keeps_its_hours(tmp_
     [hour] = day.hours
     assert (hour.unusual, hour.counts[0].pieces) == (False, 90)
     assert (day.overtime_hours, day.overtime_finished) == (0, 0)  # migration 004
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+
+
+def test_many_requests_can_open_a_new_database_at_once(tmp_path):
+    """The app's first page sends its requests together, and each one may open the store: only one
+    of them may create the tables, or the others fail with "table days already exists"."""
+    path = tmp_path / "new.db"
+    together = threading.Barrier(8)
+
+    def open_store(_):
+        together.wait()  # all eight start at the same moment
+        return Store(path)
+
+    for _ in range(5):  # a race doesn't lose every time: give it several chances
+        path.unlink(missing_ok=True)
+        with ThreadPoolExecutor(8) as pool:
+            stores = list(pool.map(open_store, range(8)))  # re-raises any thread's error
+        assert all(s.get_day(LINE_ID, DAY) is None for s in stores)
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
 

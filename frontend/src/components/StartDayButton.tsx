@@ -65,7 +65,7 @@ function ToHour({ label }: { label: string }) {
   return (
     <Link
       href="/hour"
-      className="mt-1 inline-flex min-h-9 items-center gap-1.5 text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current"
+      className="hit mt-1 inline-flex min-h-9 items-center gap-1.5 text-[13px] underline decoration-hairline underline-offset-4 hover:decoration-current"
     >
       {label}
       <ArrowRight className="size-3.5" aria-hidden="true" />

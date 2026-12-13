@@ -345,6 +345,7 @@ function MorningPlanReady({ data }: { data: LineData }) {
       {/* Phone: keep the result (or the problem) in view while scrolling the attendance list */}
       {(problem || response) && (
         <div
+          data-bottom-bar
           className={`fixed inset-x-0 bottom-0 z-10 border-t px-5 py-3 backdrop-blur transition-transform duration-200 lg:hidden ${
             problem ? "border-alert bg-alert-soft/95" : "border-hairline bg-ground/95"
           } ${heroOnScreen && !problem ? "translate-y-full" : ""}`}

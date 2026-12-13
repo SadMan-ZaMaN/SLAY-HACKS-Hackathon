@@ -14,7 +14,7 @@ interface Props {
 
 const MAX_QUANTITY = 1_000_000;
 const INPUT =
-  "w-full border border-hairline bg-ground px-3 py-2.5 text-[17px] focus:border-ink focus:outline-none aria-[invalid=true]:border-alert";
+  "w-full border border-field bg-ground px-3 py-2.5 text-[17px] focus:border-ink focus:outline-none aria-[invalid=true]:border-alert";
 
 /** Set the order the line is sewing: its name, quantity and ship date. Problems show after the first Save. */
 export function OrderForm({ day, current, onSaved, onCancel }: Props) {
@@ -25,7 +25,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
   const [madeBefore, setMadeBefore] = useState(current ? String(current.made_before) : "0");
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<ReactNode>(null);
 
   const wholeNumber = (text: string) => /^\d+$/.test(text);
   const problems = {
@@ -58,7 +58,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
         }),
       );
     } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Try again.");
+      setProblem(error instanceof ApiError ? <span lang={error.lang}>{error.message}</span> : "Try again.");
       setSaving(false);
     }
   }
@@ -85,7 +85,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
             placeholder="PO 4471, navy polo"
             autoComplete="off"
             aria-invalid={shown("reference") !== null}
-            aria-describedby="reference-hint reference-error"
+            aria-describedby={describedBy("reference", true, shown("reference"))}
             onChange={(e) => setReference(e.target.value)}
           />
         </Field>
@@ -99,7 +99,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
               inputMode="numeric"
               autoComplete="off"
               aria-invalid={shown("quantity") !== null}
-              aria-describedby="quantity-error"
+              aria-describedby={describedBy("quantity", false, shown("quantity"))}
               onChange={(e) => setQuantity(e.target.value.replace(/[\s,]/g, ""))}
             />
           </Field>
@@ -111,7 +111,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
               value={shipDate}
               min={startedOn || undefined}
               aria-invalid={shown("shipDate") !== null}
-              aria-describedby="ship-date-error"
+              aria-describedby={describedBy("ship-date", false, shown("shipDate"))}
               onChange={(e) => setShipDate(e.target.value)}
             />
           </Field>
@@ -125,7 +125,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
               className={`${INPUT} font-mono`}
               value={startedOn}
               aria-invalid={shown("startedOn") !== null}
-              aria-describedby="started-on-hint started-on-error"
+              aria-describedby={describedBy("started-on", true, shown("startedOn"))}
               onChange={(e) => setStartedOn(e.target.value)}
             />
           </Field>
@@ -137,7 +137,7 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
               inputMode="numeric"
               autoComplete="off"
               aria-invalid={shown("madeBefore") !== null}
-              aria-describedby="made-before-hint made-before-error"
+              aria-describedby={describedBy("made-before", true, shown("madeBefore"))}
               onChange={(e) => setMadeBefore(e.target.value.replace(/[\s,]/g, ""))}
             />
           </Field>
@@ -169,6 +169,11 @@ export function OrderForm({ day, current, onSaved, onCancel }: Props) {
       </div>
     </form>
   );
+}
+
+/** The ids of a field's hint and error, as Field writes them, naming only the ones on the page. */
+function describedBy(id: string, hint: boolean, error: string | null) {
+  return [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
 }
 
 function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: string; error: string | null; children: ReactNode }) {

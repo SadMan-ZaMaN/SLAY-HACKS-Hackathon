@@ -19,7 +19,7 @@ import type {
   StartDayRequest,
   Style,
 } from "./types";
-import { currentLang } from "../lib/i18n";
+import { currentLang, type Lang } from "../lib/i18n";
 
 /**
  * What went wrong, so a screen can say something a supervisor can act on:
@@ -30,15 +30,20 @@ import { currentLang } from "../lib/i18n";
  */
 export type ApiErrorKind = "offline" | "timeout" | "server" | "answer";
 
-/** An error the user should see, with the HTTP status (0 = no answer). */
+/**
+ * An error the user should see, with the HTTP status (0 = no answer) and the language its message
+ * is in: the client's own messages follow the language chosen, the server's explanations are English.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly kind: ApiErrorKind;
+  readonly lang: Lang;
 
-  constructor(status: number, message: string, kind: ApiErrorKind = "answer") {
+  constructor(status: number, message: string, kind: ApiErrorKind = "answer", lang: Lang = currentLang()) {
     super(message);
     this.status = status;
     this.kind = kind;
+    this.lang = lang;
   }
 }
 
@@ -91,7 +96,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail = body && typeof body === "object" && "detail" in body ? detailText(body.detail) : null;
-    if (detail) throw new ApiError(response.status, detail);
+    if (detail) throw new ApiError(response.status, detail, "answer", "en");
     // No explanation: a 5xx is the server's fault (in development, also the proxy when the backend isn't running)
     if (response.status >= 500) throw new ApiError(response.status, words.server, "server");
     throw new ApiError(response.status, words.failed(response.status));
