@@ -5,6 +5,7 @@ import { AttendanceList } from "../components/AttendanceList";
 import { LineProfile } from "../components/LineProfile";
 import { MovesPanel } from "../components/MovesPanel";
 import { Notice } from "../components/Notice";
+import { PageSkeleton } from "../components/PageSkeleton";
 import { OutputComparison, metricsFor, type PlanView } from "../components/OutputComparison";
 import { PrintSheetButton } from "../components/PrintSheetButton";
 import { RetryButton } from "../components/RetryButton";
@@ -157,7 +158,7 @@ export function MorningPlan() {
       </Notice>
     );
   }
-  if (!data) return <Skeleton />;
+  if (!data) return <PageSkeleton />;
   return <MorningPlanReady data={data} />;
 }
 
@@ -256,7 +257,7 @@ function MorningPlanReady({ data }: { data: LineData }) {
           <Notice title={problem.title}>{problem.body}</Notice>
         </div>
       ) : !response ? (
-        <ResultSkeleton />
+        <PageSkeleton label={t.findingPlan} />
       ) : (
         <>
           <section aria-label={t.todaysResult} className={fade}>
@@ -500,18 +501,3 @@ function useMoreBelow(ref: RefObject<HTMLElement | null>) {
   return more;
 }
 
-function ResultSkeleton() {
-  const t = useText(TEXT);
-  return (
-    <div className="animate-pulse" aria-label={t.findingPlan}>
-      <div className="h-4 w-40 bg-wash" />
-      <div className="mt-5 h-36 w-72 max-w-full bg-wash" />
-      <div className="mt-8 h-4 w-96 max-w-full bg-wash" />
-      <div className="mt-16 h-28 border-t border-hairline bg-wash/60" />
-    </div>
-  );
-}
-
-function Skeleton() {
-  return <ResultSkeleton />;
-}

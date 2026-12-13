@@ -19,34 +19,82 @@ import type {
   StartDayRequest,
   Style,
 } from "./types";
+import { currentLang } from "../lib/i18n";
 
-/** An error the user should see, with the HTTP status (0 = no connection). */
+/**
+ * What went wrong, so a screen can say something a supervisor can act on:
+ * - offline: no answer at all (Wi-Fi or mobile data down, or the server off);
+ * - timeout: the server didn't answer within TIMEOUT_MS;
+ * - server: the server failed on its side (5xx with no explanation);
+ * - answer: the server answered "no" and said why (the message is its explanation).
+ */
+export type ApiErrorKind = "offline" | "timeout" | "server" | "answer";
+
+/** An error the user should see, with the HTTP status (0 = no answer). */
 export class ApiError extends Error {
   readonly status: number;
+  readonly kind: ApiErrorKind;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, kind: ApiErrorKind = "answer") {
     super(message);
     this.status = status;
+    this.kind = kind;
   }
 }
 
-const NO_CONNECTION = "Can't reach the planner. Start the backend and try again.";
+/** Longer than any request takes on a slow server (the slowest, a plan or a photo, takes seconds), so only a hung one is cut. */
+const TIMEOUT_MS = 45_000;
+
+/** The client's own messages, written in the language chosen when the error happens. */
+const MESSAGES = {
+  en: {
+    offline: "Can't reach LineSathi. Check the Wi-Fi or mobile data, then try again.",
+    timeout: "LineSathi is taking too long to answer. Try again in a minute.",
+    server: "Something went wrong on LineSathi's side. Try again in a minute.",
+    failed: (status: number) => `That didn't work (error ${status}). Try again.`,
+  },
+  bn: {
+    offline: "LineSathi-তে পৌঁছানো যাচ্ছে না। ওয়াই-ফাই বা মোবাইল ডেটা দেখে আবার চেষ্টা করুন।",
+    timeout: "LineSathi উত্তর দিতে অনেক সময় নিচ্ছে। এক মিনিট পরে আবার চেষ্টা করুন।",
+    server: "LineSathi-র দিকে কোনো সমস্যা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।",
+    failed: (status: number) => `কাজটি হলো না (ত্রুটি ${status})। আবার চেষ্টা করুন।`,
+  },
+};
 
 /** Sends a request and returns the response if it succeeded; otherwise throws an ApiError. */
 async function send(path: string, init?: RequestInit): Promise<Response> {
+  const words = MESSAGES[currentLang()];
+  // Our own signal: it stops a request that hangs, and passes on the caller's "never mind".
+  const controller = new AbortController();
+  const caller = init?.signal;
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, TIMEOUT_MS);
+  const passOn = () => controller.abort();
+  if (caller?.aborted) controller.abort();
+  caller?.addEventListener("abort", passOn, { once: true });
+
   let response: Response;
   try {
-    response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError(0, NO_CONNECTION);
+    response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init, signal: controller.signal });
+  } catch {
+    if (timedOut) throw new ApiError(0, words.timeout, "timeout");
+    if (caller?.aborted) throw new DOMException("The request was cancelled.", "AbortError"); // the screen moved on: not an error
+    throw new ApiError(0, words.offline, "offline");
+  } finally {
+    window.clearTimeout(timer);
+    caller?.removeEventListener("abort", passOn);
   }
 
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail = body && typeof body === "object" && "detail" in body ? detailText(body.detail) : null;
-    // Without a detail message, a 5xx from the dev proxy means the backend isn't running.
-    throw new ApiError(response.status, detail ?? (response.status >= 500 ? NO_CONNECTION : `Request failed (${response.status})`));
+    if (detail) throw new ApiError(response.status, detail);
+    // No explanation: a 5xx is the server's fault (in development, also the proxy when the backend isn't running)
+    if (response.status >= 500) throw new ApiError(response.status, words.server, "server");
+    throw new ApiError(response.status, words.failed(response.status));
   }
   return response;
 }

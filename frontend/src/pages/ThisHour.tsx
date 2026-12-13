@@ -8,7 +8,8 @@ import { HourStrip } from "../components/HourStrip";
 import { Link } from "../components/Link";
 import { Notice } from "../components/Notice";
 import { OvertimeToday } from "../components/OvertimeToday";
-import { RetryButton } from "../components/RetryButton";
+import { PageSkeleton } from "../components/PageSkeleton";
+import { RetryButton, RetryLink } from "../components/RetryButton";
 import { DemoOn } from "../hooks/useDemo";
 import { useLineData, type LineData } from "../hooks/useLineData";
 import { joinNames } from "../lib/format";
@@ -17,7 +18,6 @@ import { shrinkPhoto } from "../lib/photo";
 
 const EN = {
   cantLoad: "Can't load the line",
-  loading: "Loading",
   stepName: (id: number) => `Step ${id}`,
   hourName: (n: number) => `Hour ${n}`,
   nothingNew: "Nothing new on this sheet",
@@ -41,6 +41,7 @@ const EN = {
   typeIn: "Type the numbers in",
   reading: "Reading the sheet…",
   photograph: "Photograph the sheet",
+  cantAnalyse: "Couldn't work out how the hours went. They're saved; only this summary is missing.",
   noSheet: "No sheet to hand?",
   trySample: "Try a sample photo",
   drawing: "Drawing a sample photo…",
@@ -56,7 +57,6 @@ const EN = {
 
 const BN: typeof EN = {
   cantLoad: "লাইনের তথ্য আনা যাচ্ছে না",
-  loading: "লোড হচ্ছে",
   stepName: (id: number) => `ধাপ ${id}`,
   hourName: (n: number) => `ঘণ্টা ${n}`,
   nothingNew: "এই শিটে নতুন কিছু নেই",
@@ -79,6 +79,7 @@ const BN: typeof EN = {
   typeIn: "সংখ্যা হাতে লিখুন",
   reading: "শিট পড়া হচ্ছে…",
   photograph: "শিটের ছবি তুলুন",
+  cantAnalyse: "ঘণ্টাগুলো কেমন গেল তা হিসাব করা গেল না। ঘণ্টাগুলো সেভ করা আছে; শুধু এই হিসাবটি নেই।",
   noSheet: "হাতের কাছে শিট নেই?",
   trySample: "একটি নমুনা ছবি দিয়ে দেখুন",
   drawing: "নমুনা ছবি আঁকা হচ্ছে…",
@@ -105,7 +106,7 @@ export function ThisHour() {
       </Notice>
     );
   }
-  if (!data) return <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-label={t.loading} />;
+  if (!data) return <PageSkeleton />;
   if (!data.today) return <NotStarted />;
   return <ThisHourReady data={data} startedDay={data.today} />;
 }
@@ -130,6 +131,8 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
   const [message, setMessage] = useState<Message | null>(null);
   const savedInThisRound = useRef<string[]>([]);
   const [analysis, setAnalysis] = useState<DayAnalysis | null>(null);
+  const [analysisFailed, setAnalysisFailed] = useState(false);
+  const [analysisAttempt, setAnalysisAttempt] = useState(0);
   const demoOn = useContext(DemoOn);
   const [drawing, setDrawing] = useState(false);
   const [sample, setSample] = useState<Sample | null>(null);
@@ -144,12 +147,17 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
       return;
     }
     const controller = new AbortController();
+    setAnalysisFailed(false);
     api
       .analysis(day, controller.signal)
       .then(setAnalysis)
-      .catch(() => {}); // the hours are saved either way; the analysis just doesn't show
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return; // the day changed again: a newer request is on its way
+        setAnalysis(null); // an older analysis would describe hours that have changed since
+        setAnalysisFailed(true);
+      });
     return () => controller.abort();
-  }, [day, today]);
+  }, [day, today, analysisAttempt]);
 
   const saved = new Set(today.hours.map((h) => h.hour));
   const next = labels.findIndex((_, hour) => !saved.has(hour));
@@ -318,6 +326,12 @@ function ThisHourReady({ data, startedDay }: { data: LineData; startedDay: DayRe
         <div className="mt-16 lg:mt-24">
           <AnalysisPanel analysis={analysis} labels={labels} opName={opName} workerName={workerName} onAccept={acceptChange} />
         </div>
+      )}
+      {analysisFailed && (
+        <p className="mt-16 flex max-w-xl flex-wrap items-center gap-x-3 text-[15px] text-muted lg:mt-24" role="alert">
+          {t.cantAnalyse}
+          <RetryLink onClick={() => setAnalysisAttempt((n) => n + 1)} />
+        </p>
       )}
 
       <div className="mt-16 lg:mt-24">

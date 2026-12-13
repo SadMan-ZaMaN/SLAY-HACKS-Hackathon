@@ -5,6 +5,7 @@ import type { DayRecord, OvertimeYear } from "../api/types";
 import { count, dayLabel, plural } from "../lib/format";
 import { useLang, type Lang } from "../lib/i18n";
 import { Notice } from "./Notice";
+import { RetryLink } from "./RetryButton";
 
 interface Props {
   day: string;
@@ -25,6 +26,7 @@ const EN = {
   savedNone: "Saved: no overtime today.",
   savedSome: (hours: number, shirts: number) => `Saved: ${plural(hours, "hour")}, ${count(shirts)} shirts.`,
   tryAgain: "Try again.",
+  cantYear: "Couldn't load the overtime worked this year.",
   title: "Overtime today",
   intro: "After the 8 regular hours. The sheet has no column for it, so count the shirts finished at the end of the line.",
   hours: "Hours",
@@ -53,6 +55,7 @@ const BN: typeof EN = {
   savedNone: "সেভ হয়েছে: আজ কোনো ওভারটাইম নেই।",
   savedSome: (hours: number, shirts: number) => `সেভ হয়েছে: ${hours} ঘণ্টা, ${count(shirts)}টি শার্ট।`,
   tryAgain: "আবার চেষ্টা করুন।",
+  cantYear: "এ বছরের ওভারটাইমের হিসাব আনা গেল না।",
   title: "আজকের ওভারটাইম",
   intro: "নিয়মিত 8 ঘণ্টার পরে। শিটে এর জন্য কোনো কলাম নেই, তাই লাইনের শেষে কতগুলো শার্ট শেষ হলো তা গুনুন।",
   hours: "ঘণ্টা",
@@ -89,18 +92,25 @@ export function OvertimeToday({ day, today, onSaved }: Props) {
   const [saved, setSaved] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [year, setYear] = useState<OvertimeYear | null>(null);
+  const [yearFailed, setYearFailed] = useState(false);
+  const [yearAttempt, setYearAttempt] = useState(0);
   const lang = useLang();
   const t = TEXT[lang];
 
   // The year's total, again after every save.
   useEffect(() => {
     const controller = new AbortController();
+    setYearFailed(false);
     api
       .overtimeYear(day, controller.signal)
       .then(setYear)
-      .catch(() => {}); // the form still works; the total just doesn't show
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setYear(null); // the form still works; the totals say they couldn't load rather than show old ones
+        setYearFailed(true);
+      });
     return () => controller.abort();
-  }, [day, today.overtime_hours]);
+  }, [day, today.overtime_hours, yearAttempt]);
 
   const hoursValue = hours.trim() === "" ? 0 : Number(hours);
   const hoursProblem =
@@ -203,6 +213,12 @@ export function OvertimeToday({ day, today, onSaved }: Props) {
       </div>
 
       {year && <YearSoFar year={year} lang={lang} />}
+      {yearFailed && (
+        <p className="mt-8 flex flex-wrap items-center gap-x-3 text-[13px] text-muted" role="alert">
+          {t.cantYear}
+          <RetryLink onClick={() => setYearAttempt((n) => n + 1)} />
+        </p>
+      )}
     </section>
   );
 }

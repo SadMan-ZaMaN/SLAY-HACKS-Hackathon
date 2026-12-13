@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, api } from "../api/client";
 import type { CalibrationRun, LineOverview, SafeguardsReport } from "../api/types";
 import { Notice } from "../components/Notice";
+import { PageSkeleton } from "../components/PageSkeleton";
 import { UsedOf } from "../components/OvertimeToday";
 import { RetryButton } from "../components/RetryButton";
 import { clockTime, count, dayLabel, joinNames, localIsoDate, percent, perHour, plural } from "../lib/format";
@@ -40,7 +41,7 @@ export function Safeguards() {
       </Notice>
     );
   }
-  if (!report || !overview) return <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-label="Loading" />;
+  if (!report || !overview) return <PageSkeleton />;
 
   const name = (id: string) => overview.line.workers.find((w) => w.id === id)?.name ?? id;
   const hourLabel = (hour: number) => overview.hour_labels[hour] ?? `hour ${hour + 1}`;

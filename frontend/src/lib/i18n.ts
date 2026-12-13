@@ -34,6 +34,9 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** The language chosen, outside a component (the API client writes its messages in it). */
+export const currentLang = stored;
+
 export function useLang(): Lang {
   return useSyncExternalStore(subscribe, stored);
 }

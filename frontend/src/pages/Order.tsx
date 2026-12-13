@@ -8,6 +8,7 @@ import { OrderCheckPanel } from "../components/OrderCheckPanel";
 import { OrderForm } from "../components/OrderForm";
 import { FIGURE_CELLS } from "../components/OutputComparison";
 import { OvertimeChoice } from "../components/OvertimeChoice";
+import { PageSkeleton } from "../components/PageSkeleton";
 import { PromiseNote, beyondTheLine } from "../components/PromiseNote";
 import { RetryButton } from "../components/RetryButton";
 import { chance, count, dayLabel, localIsoDate, workingTimeLeft } from "../lib/format";
@@ -43,7 +44,7 @@ export function Order() {
       </Notice>
     );
   }
-  if (order === undefined) return <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-label="Loading" />;
+  if (order === undefined) return <PageSkeleton />;
   if (order === null || editing) {
     return (
       <OrderForm
@@ -101,7 +102,7 @@ function OrderForecast({ order, day, onChange }: { order: OrderRecord; day: stri
         </Notice>
       );
     }
-    return <div className="h-40 w-72 max-w-full animate-pulse bg-wash" aria-label="Loading the forecast" />;
+    return <PageSkeleton label="Working out the forecast" />;
   }
 
   const f = forecast;
