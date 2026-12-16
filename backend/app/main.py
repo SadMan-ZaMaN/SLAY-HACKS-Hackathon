@@ -1,17 +1,21 @@
-"""The web API. Run from the backend folder:
+"""The web API, and the built app. Run from the backend folder:
 
     .venv\\Scripts\\uvicorn app.main:app --reload
 
-Then open http://127.0.0.1:8000/docs to try every endpoint in the browser.
+Then open http://127.0.0.1:8000/docs to try every endpoint in the browser. After `npm run build`, the
+same server also serves the app itself at http://127.0.0.1:8000/ (see serve_app at the end of this file).
 """
 
 from __future__ import annotations
 
+import os
 from datetime import date
+from pathlib import Path as FilePath
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 
 from app.data_loader import load_line, load_style
@@ -583,3 +587,34 @@ async def demo_sample_photo(store: StoreDep, day: TodayDate) -> Response:
     except SampleUnavailable as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     return Response(photo, media_type="image/jpeg", headers={"X-Sample-Hour": str(hour), "Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The built app. `npm run build` writes the React app to frontend/dist: one index.html, and files under
+# assets/ whose names change with their content. Serving them from this server means one address and one
+# port for everything, which is what a free host gives us. LINESATHI_FRONTEND points elsewhere (the Dockerfile).
+
+FRONTEND_DIST = FilePath(os.environ.get("LINESATHI_FRONTEND", FilePath(__file__).resolve().parents[2] / "frontend" / "dist"))
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def serve_app(path: str) -> FileResponse:
+    """Any GET that no API route answered. A real file in the build (favicon.svg, assets/...) is sent as it is.
+    Any other path is a page of the app, like /hour: the browser gets index.html, and the app's own router
+    reads the path and shows that page. So a reload or a shared link to /hour works.
+
+    Registered last, so every /api route is tried first. An /api path that isn't a route stays a 404,
+    so a mistyped API call never gets a web page back."""
+    if path == "api" or path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    dist = FRONTEND_DIST.resolve()
+    index = dist / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=404, detail="The app isn't built. Run npm run build, then reload.")
+    wanted = (dist / path).resolve()
+    if path and wanted.is_file() and wanted.is_relative_to(dist):
+        # Names under assets/ change whenever their content does, so the browser may keep them for a year.
+        long_lived = wanted.parent == dist / "assets"
+        return FileResponse(wanted, headers={"Cache-Control": "public, max-age=31536000, immutable" if long_lived else "no-cache"})
+    # index.html names this build's assets, so the browser must ask again each time, or it keeps an old app.
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})
