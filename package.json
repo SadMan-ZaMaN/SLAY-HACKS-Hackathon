@@ -12,6 +12,8 @@
     "build": "npm --prefix frontend run build",
     "serve": "cd backend && .venv\\Scripts\\uvicorn app.main:app --port 8000",
     "serve:demo": "cd backend && set \"LINESATHI_DEMO=1\" && .venv\\Scripts\\uvicorn app.main:app --port 8000",
+    "docker:build": "docker build -t linesathi .",
+    "docker:run": "docker run --rm -p 7860:7860 linesathi",
     "setup": "npm run setup:api && npm install && npm --prefix frontend install",
     "setup:api": "cd backend && python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt",
     "setup:ml": "cd ml && python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt",

@@ -1,0 +1,30 @@
+# Only what the Dockerfile copies is needed: frontend/ (to build) and backend/requirements.txt + backend/app.
+# Everything else stays out, so the build is fast and nothing private gets into the image.
+
+# Private notes and research (never in the image)
+chronicle/
+CHRONICLE-KIT/
+CLAUDE.md
+claudeConvo.txt
+hackathon.txt
+sheet-photos/
+.env
+.env.*
+
+# Installed packages and builds: the image makes its own
+**/node_modules/
+**/.venv/
+frontend/dist/
+**/__pycache__/
+**/.pytest_cache/
+
+# Local databases
+**/*.db
+**/*.db-journal
+**/*.sqlite3
+
+# Not used by the server
+.git/
+ml/
+backend/tests/
+backend/scripts/
