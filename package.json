@@ -25,6 +25,7 @@
     "forecast:curve": "cd backend && .venv\\Scripts\\python scripts\\absence_curve.py",
     "forecast:calibrate": "cd backend && .venv\\Scripts\\python scripts\\calibration.py",
     "plans:cache": "cd backend && .venv\\Scripts\\python scripts\\make_plan_cache.py",
+    "benchmark": "cd backend && .venv\\Scripts\\python scripts\\benchmark.py",
     "demo:make": "cd backend && .venv\\Scripts\\python scripts\\make_demo.py"
   },
   "devDependencies": {
