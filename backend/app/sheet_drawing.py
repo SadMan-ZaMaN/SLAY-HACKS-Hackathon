@@ -73,6 +73,16 @@ def write_numbers(
     return out.clip(0, 255).astype(np.uint8)
 
 
+BAND_ROWS = 256  # rows of noise drawn at a time: 256 x 2400 x 3 float64 is 15 MB
+
+
+def add_noise(picture: np.ndarray, rng: np.random.Generator, sd: float) -> None:
+    """picture += normal noise (mean 0, this sd), a band of rows at a time, in place."""
+    for top in range(0, picture.shape[0], BAND_ROWS):
+        band = picture[top : top + BAND_ROWS]
+        band += rng.normal(0, sd, band.shape)
+
+
 def photograph(
     page: np.ndarray,
     seed: int,
@@ -106,23 +116,39 @@ def photograph(
     source = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32)
     transform = cv2.getPerspectiveTransform(source, corners)
 
-    table = np.empty((height, width, 3), np.float32)
-    table[:] = TABLE
-    table += rng.normal(0, 6, table.shape)
-    warped = cv2.warpPerspective(page, transform, (width, height)).astype(np.float32)
+    # Memory: a 2400 x 3200 colour picture in floats is 92 MB, and the free server has 512 MB in all, so the
+    # steps below work in place, and the noise is drawn a band of rows at a time (a whole picture of
+    # noise at once is a 184 MB float64 array). Drawn band by band in order, the random numbers, and so
+    # the photo, are exactly the same as drawing them all at once (tests/test_sheet_drawing.py checks).
+    photo = np.empty((height, width, 3), np.float32)
+    photo[:] = TABLE
+    add_noise(photo, rng, 6)
     mask = cv2.warpPerspective(np.ones((h, w), np.float32), transform, (width, height))[..., None]
-    photo = table * (1 - mask) + warped * mask
+    warped = cv2.warpPerspective(page, transform, (width, height))  # still 8-bit: a quarter of the size
+    for top in range(0, height, BAND_ROWS):  # table where the page isn't, page where it is
+        rows = slice(top, top + BAND_ROWS)
+        photo[rows] *= 1 - mask[rows]
+        photo[rows] += warped[rows].astype(np.float32) * mask[rows]
+    del warped, mask
 
     # Light falls off toward one side.
     angle = rng.uniform(0, 2 * np.pi)
-    ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
-    ramp = np.cos(angle) * (xs / width) + np.sin(angle) * (ys / height)
-    ramp = (ramp - ramp.min()) / (ramp.max() - ramp.min())
-    photo *= (1 - shadow * ramp)[..., None]
+    xs = np.arange(width, dtype=np.float32)[None, :]
+    ys = np.arange(height, dtype=np.float32)[:, None]
+
+    def ramp(rows: slice) -> np.ndarray:
+        return np.cos(angle) * (xs / width) + np.sin(angle) * (ys[rows] / height)
+
+    # The ramp is a straight slope, so its lowest and highest values are in the top or bottom row.
+    ends = np.concatenate([ramp(slice(0, 1)), ramp(slice(height - 1, height))])
+    low, high = ends.min(), ends.max()
+    for top in range(0, height, BAND_ROWS):
+        rows = slice(top, top + BAND_ROWS)
+        photo[rows] *= (1 - shadow * ((ramp(rows) - low) / (high - low)))[..., None]
 
     if blur:
-        photo = cv2.GaussianBlur(photo, (0, 0), blur)
-    photo += rng.normal(0, noise, photo.shape)
+        cv2.GaussianBlur(photo, (0, 0), blur, dst=photo)  # in place: no second 92 MB copy
+    add_noise(photo, rng, noise)
     ok, jpeg = cv2.imencode(".jpg", photo.clip(0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality])
     assert ok
     return jpeg.tobytes()

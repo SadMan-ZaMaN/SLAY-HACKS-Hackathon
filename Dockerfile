@@ -41,7 +41,14 @@ ENV LINESATHI_DEMO=1 \
     LINESATHI_FRONTEND=/app/frontend/dist \
     LINESATHI_CPUS=1 \
     LINESATHI_SOLVER_TIME_FACTOR=5 \
-    LINESATHI_PLAN_CACHE=1
+    LINESATHI_PLAN_CACHE=1 \
+    MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=1048576
+
+# Memory, for the free instance's 512 MB. The C allocator would keep a pool of memory for each of the
+# server's threads (MALLOC_ARENA_MAX: two pools in all), and after the first big picture is freed it would
+# start keeping big pictures in pools it never gives back (MALLOC_MMAP_THRESHOLD_: anything over 1 MB is
+# always given back when freed).
 
 EXPOSE 7860
 WORKDIR /app/backend
