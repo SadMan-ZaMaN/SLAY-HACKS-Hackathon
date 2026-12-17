@@ -23,6 +23,8 @@ from ortools.sat.python import cp_model
 from pydantic import BaseModel, Field
 
 from app.domain import Line, LinePlan, MachineType, Style
+from app import plan_cache
+from app.machine import cpus, solver_time_factor
 from app.line_math import (
     MINUTES_PER_HOUR,
     Move,
@@ -109,6 +111,25 @@ def balance_line(
     base_plan: LinePlan | None = None,
     settings: BalanceSettings = BalanceSettings(),
 ) -> BalanceResult:
+    """The best plan for the workers present. On a server with the plan cache on (plan_cache.py), a question
+    asked before is answered from the cache; anything else is solved here."""
+    key = plan_cache.question_key(style, line, absent, base_plan, settings)
+    saved = plan_cache.lookup(key)
+    if saved is not None:
+        return BalanceResult.model_validate(saved)
+    result = solve_line(style, line, absent, base_plan, settings)
+    plan_cache.record(key, result)
+    return result
+
+
+def solve_line(
+    style: Style,
+    line: Line,
+    absent: set[str] = frozenset(),
+    base_plan: LinePlan | None = None,
+    settings: BalanceSettings = BalanceSettings(),
+) -> BalanceResult:
+    """Solve it now, with CP-SAT, in the three rounds described at the top of this file."""
     started = time.perf_counter()
     base = base_plan or line.standard_plan
     present = [w for w in line.workers if w.id not in absent]
@@ -211,16 +232,18 @@ def balance_line(
     solver = cp_model.CpSolver()
     # Eight threads search in parallel and the first good answer wins, so when answers tie the winner
     # can differ from run to run. One thread with a fixed seed always takes the same path.
-    solver.parameters.num_workers = 1 if settings.repeatable else 8
+    # On a small server, one thread per processor it has (machine.py): more would only take turns.
+    solver.parameters.num_workers = 1 if settings.repeatable else (cpus() or 8)
     if settings.repeatable:
         solver.parameters.random_seed = 0
         # A limit in seconds stops a search at a different point on a busy or slower machine, and so can
         # change the answer. A limit on work (deterministic time) stops it at the same point everywhere;
         # the clock stays only as a safety net.
         solver.parameters.max_deterministic_time = settings.time_limit_seconds
-        solver.parameters.max_time_in_seconds = settings.time_limit_seconds * WALL_CLOCK_MARGIN
+        solver.parameters.max_time_in_seconds = settings.time_limit_seconds * WALL_CLOCK_MARGIN * solver_time_factor()
     else:
-        solver.parameters.max_time_in_seconds = settings.time_limit_seconds
+        # On a slow server the clock allows proportionally more (machine.py); elsewhere the factor is 1.
+        solver.parameters.max_time_in_seconds = settings.time_limit_seconds * solver_time_factor()
     statuses = []
 
     def solve() -> None:

@@ -3,7 +3,9 @@
 #   docker build -t linesathi .
 #   docker run --rm -p 7860:7860 linesathi        then open http://localhost:7860
 #
-# Port 7860 and user 1000 are what Hugging Face Spaces expects; elsewhere they're harmless.
+# Made for Render's free web service (0.1 CPU, 512 MB): one thread per library, a longer clock for the
+# solver, and the demo's plans answered from a recorded cache (backend/app/machine.py, plan_cache.py).
+# Render tells the server which port to use in $PORT; without it, 7860.
 
 # ---- Stage 1: build the frontend. Node is only needed here, so it doesn't end up in the final image.
 FROM node:24-slim AS web
@@ -36,8 +38,12 @@ USER user
 
 ENV LINESATHI_DEMO=1 \
     LINESATHI_DB=/app/data/demo.db \
-    LINESATHI_FRONTEND=/app/frontend/dist
+    LINESATHI_FRONTEND=/app/frontend/dist \
+    LINESATHI_CPUS=1 \
+    LINESATHI_SOLVER_TIME_FACTOR=5 \
+    LINESATHI_PLAN_CACHE=1
 
 EXPOSE 7860
 WORKDIR /app/backend
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+# The shell form, so ${PORT:-7860} is filled in when the container starts
+CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}

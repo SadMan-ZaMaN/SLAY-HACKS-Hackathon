@@ -1,0 +1,12 @@
+# Render Blueprint: the public demo as one free web service, built from the Dockerfile.
+# In the Render dashboard: New > Blueprint, pick this repository. Every push to main redeploys it.
+# The settings the app needs (demo mode, one thread, the plan cache) are in the Dockerfile itself.
+services:
+  - type: web
+    name: linesathi
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit

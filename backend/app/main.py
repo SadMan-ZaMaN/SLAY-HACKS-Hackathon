@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.data_loader import load_line, load_style
 from app.digit_model import load_digit_model
+from app.machine import limit_threads
 from app.forecast import Assumptions, Forecast, OrderCheck, check_order, forecast, full_line_per_hour, learn_assumptions
 from app.hour_analysis import DayAnalysis, analyse_day
 from app.hour_review import PhotoReview, review_photo
@@ -37,6 +38,7 @@ from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store, demo_mode
 from app.work_calendar import MAX_OVERTIME_HOURS
 
+limit_threads()
 app = FastAPI(title="LineSathi API", version="0.15.0")
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024  # a 50-megapixel phone photo is about 15 MB

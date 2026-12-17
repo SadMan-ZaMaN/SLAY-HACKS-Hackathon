@@ -16,13 +16,19 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
+from app.machine import cpus
+
 MODEL_PATH = Path(__file__).parent / "models" / "digit_cnn.onnx"
 SIZE = 28
 
 
 class DigitModel:
     def __init__(self, path: Path = MODEL_PATH):
-        self.session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        if cpus() is not None:  # on a small server, as many threads as it has processors (see machine.py)
+            options.intra_op_num_threads = cpus()
+            options.inter_op_num_threads = cpus()
+        self.session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
         # How sure a reading must be to skip the human check. It belongs to the model
         # (export.py calibrates it on validation data), so it lives in the model card.
