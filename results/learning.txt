@@ -1,0 +1,60 @@
+Plans from learned speeds, against plans from the line file's speeds. Synthetic line, 10 simulated days.
+Made on 2026-12-19 by: backend/scripts/simulate_learning.py --seed 1, then 2, then 3.
+The solver works against a clock, so a rerun can differ slightly.
+
+=== seed 1 ===
+day  absent            learned from    file plan: promised -> made    learned plan: promised -> made
+1    W29, W35                 0 hrs            148.9 -> 104.1 an hour               148.9 -> 104.4 an hour
+2    W03                      8 hrs            160.4 -> 105.0 an hour               152.3 -> 105.0 an hour
+3    nobody                  16 hrs            160.4 -> 103.6 an hour               150.0 -> 113.8 an hour
+4    W07, W16, W40           24 hrs            159.6 -> 104.0 an hour               150.0 -> 119.0 an hour
+5    W02, W20, W28           32 hrs            160.4 -> 105.1 an hour               150.0 -> 124.9 an hour
+6    W26                     40 hrs            157.1 ->  95.2 an hour               145.4 -> 122.1 an hour
+7    W30, W33, W36           48 hrs            158.1 -> 104.8 an hour               114.5 ->  94.9 an hour
+8    W38                     56 hrs            160.4 -> 105.2 an hour               150.0 -> 127.8 an hour
+9    W05, W06                64 hrs            160.9 -> 107.1 an hour               150.0 -> 131.6 an hour
+10   W23, W28, W36           72 hrs            159.6 -> 105.4 an hour               148.3 -> 125.5 an hour
+
+Second half (5 days), shirts an hour:
+  file plan     promised  159.2, really made  103.5   (promise off by +55.7)
+  learned plan  promised  141.6, really made  120.4   (promise off by +21.3)
+  learning made +16.8 more shirts an hour (+16%)
+  after 80 hours: 10 worker-job speeds learned slower, 0 faster
+
+=== seed 2 ===
+day  absent            learned from    file plan: promised -> made    learned plan: promised -> made
+1    W32                      0 hrs            136.9 ->  95.5 an hour               136.9 ->  95.5 an hour
+2    W29                      8 hrs            159.6 -> 105.1 an hour               159.6 -> 105.1 an hour
+3    W02, W20                16 hrs            160.4 -> 107.0 an hour               152.6 -> 107.0 an hour
+4    W18, W36                24 hrs            158.1 -> 104.1 an hour               150.0 -> 122.0 an hour
+5    W02, W03, W20           32 hrs            159.6 -> 106.0 an hour               148.6 -> 124.1 an hour
+6    W14, W41, W42           40 hrs            145.7 -> 104.4 an hour               146.4 -> 126.6 an hour
+7    nobody                  48 hrs            160.4 -> 105.9 an hour               147.6 -> 123.9 an hour
+8    W03, W06, W11           56 hrs            102.6 ->  95.9 an hour               147.6 -> 123.8 an hour
+9    W36, W37, W39           64 hrs            104.0 ->  93.9 an hour               104.0 ->  93.9 an hour
+10   W19, W27, W40           72 hrs            160.4 -> 104.1 an hour               147.6 -> 127.6 an hour
+
+Second half (5 days), shirts an hour:
+  file plan     promised  134.6, really made  100.8   (promise off by +33.8)
+  learned plan  promised  138.6, really made  119.2   (promise off by +19.5)
+  learning made +18.3 more shirts an hour (+18%)
+  after 80 hours: 7 worker-job speeds learned slower, 1 faster
+
+=== seed 3 ===
+day  absent            learned from    file plan: promised -> made    learned plan: promised -> made
+1    W27, W43                 0 hrs            160.4 -> 106.2 an hour               160.4 -> 106.2 an hour
+2    W04, W06                 8 hrs            160.4 -> 105.5 an hour               152.8 -> 105.5 an hour
+3    W07, W28                16 hrs            160.4 -> 106.0 an hour               150.0 -> 120.2 an hour
+4    W03                     24 hrs            160.4 -> 104.9 an hour               150.0 -> 119.2 an hour
+5    W06                     32 hrs            160.0 -> 105.1 an hour               148.5 -> 119.5 an hour
+6    W20                     40 hrs            160.4 -> 106.0 an hour               150.0 -> 127.0 an hour
+7    W15                     48 hrs            160.4 -> 104.0 an hour               150.0 -> 127.5 an hour
+8    W06, W28                56 hrs            160.4 -> 105.8 an hour               147.3 -> 123.2 an hour
+9    W02                     64 hrs            160.4 -> 103.1 an hour               147.3 -> 122.0 an hour
+10   W15, W29                72 hrs            152.0 -> 105.0 an hour               146.4 -> 123.4 an hour
+
+Second half (5 days), shirts an hour:
+  file plan     promised  158.7, really made  104.8   (promise off by +53.9)
+  learned plan  promised  148.2, really made  124.6   (promise off by +23.6)
+  learning made +19.8 more shirts an hour (+19%)
+  after 80 hours: 9 worker-job speeds learned slower, 0 faster

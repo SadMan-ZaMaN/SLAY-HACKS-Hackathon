@@ -24,3 +24,12 @@ def test_a_short_benchmark_writes_every_morning_and_a_summary(tmp_path):
 def test_the_mornings_are_the_same_every_run():
     first = benchmark.random.Random(benchmark.SEED).random()
     assert first == benchmark.random.Random(benchmark.SEED).random()
+
+
+def test_the_readme_shows_the_saved_benchmark():
+    """The README's table is a copy of results/benchmark.md. After a new run, copy it across again."""
+    root = Path(__file__).resolve().parents[2]
+    saved = (root / "results" / "benchmark.md").read_text(encoding="utf-8")
+    table = "\n".join(line for line in saved.splitlines() if line.startswith("|"))
+    assert table.count("\n") >= 6
+    assert table in (root / "README.md").read_text(encoding="utf-8")
