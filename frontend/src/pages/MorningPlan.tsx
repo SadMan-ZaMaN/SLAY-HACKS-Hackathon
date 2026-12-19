@@ -66,6 +66,7 @@ const EN = {
     if (extraMoves > 0) return `${who} costs nothing in output, but takes ${plural(extraMoves, "more move")}.`;
     return `${who} costs nothing.`;
   },
+  rushed: "This small demo server ran out of time, so a better plan may exist.",
   facts: {
     absent: "Absent",
     nobody: "Nobody",
@@ -127,6 +128,7 @@ const BN: typeof EN = {
     if (extraMoves > 0) return `${who} উৎপাদন কমে না, তবে ${extraMoves}টি বদল বেশি লাগে।`;
     return `${who} কিছুই কমে না।`;
   },
+  rushed: "এই ছোট ডেমো সার্ভারের সময় শেষ হয়ে গেছে, তাই এর চেয়ে ভালো প্ল্যান থাকতে পারে।",
   facts: {
     absent: "অনুপস্থিত",
     nobody: "কেউ না",
@@ -408,9 +410,11 @@ function Hero({
     let versusQuick: string;
     if (gainOverQuick >= 0.5) versusQuick = t.beatsQuick(perHour(gainOverQuick), moves);
     else if (gainOverQuick > -0.5) versusQuick = t.matchesQuick(moves);
+    else if (response.optimized.rushed) versusQuick = ""; // not the move limit's fault
     else versusQuick = t.quickWins(perHour(-gainOverQuick), quickMoves);
-    summary = `${t.absent(absentCount)} ${without} ${versusQuick}`;
+    summary = `${t.absent(absentCount)} ${without} ${versusQuick}`.trimEnd();
   }
+  if (response.optimized.rushed) summary += ` ${t.rushed}`;
   if (best.output_per_hour > 0 && response.if_nobody_kept) {
     // What keeping people in place costs, in output and in moves: the supervisor decides, knowing both.
     const free = response.if_nobody_kept;

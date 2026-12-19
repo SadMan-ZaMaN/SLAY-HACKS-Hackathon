@@ -9,7 +9,8 @@ line_math.py, domain.py, the line file, the style or demo.json: tests/test_small
 
 It goes through the demo the way a visitor would, through the real API, in a temporary database:
   - Morning plan: the demo's absences, then each other worker absent too, each absent one back,
-    and every value of the moves slider;
+    and every value of the moves slider. With the demo's absences, and with everyone in: each person
+    the plan moves kept in place, with the slider's values too when everyone is in;
   - Order and Safeguards: the forecast with 0, 1 and 2 hours of overtime;
   - This hour: every remaining hour from the sample photo's numbers, three ways: never taking the
     suggested change, always taking it, and taking only the first.
@@ -45,11 +46,12 @@ def main() -> None:
         from app import plan_cache
         from app.data_loader import load_line, load_style
         from app.demo import load_demo, next_hour, sample_hour
-        from app.main import app, get_store
+        from app.main import app
         from app.sheet_layout import layout_for
+        from app.storage import default_store
 
         client = TestClient(app)
-        store = get_store()
+        store = default_store()
         style, line = load_style(), load_line()
         demo = load_demo()
         hours_a_day = len(layout_for(style, line).hours)
@@ -75,8 +77,8 @@ def main() -> None:
         base_absent, saved_moves = sorted(today["absent"]), today["max_moves"]
         ok(client.get(f"/api/days/{day}/plan"))
 
-        def plan(absent, max_moves):
-            response = client.post("/api/plan", json={"absent": sorted(absent), "keep": [], "max_moves": max_moves, "day": day})
+        def plan(absent, max_moves, keep=()):
+            response = client.post("/api/plan", json={"absent": sorted(absent), "keep": sorted(keep), "max_moves": max_moves, "day": day})
             if response.status_code not in (200, 409):  # 409: no plan for these absences, which the screen says
                 ok(response)
             return response.json() if response.status_code == 200 else None
@@ -90,6 +92,14 @@ def main() -> None:
             for max_moves in {saved_moves, None}:
                 plan(absent, max_moves)
         asked("morning: one more absent, or one back")
+
+        everyone_in = plan([], None)
+        for moves in range(0, len(everyone_in["optimized"]["moves"]) + 1):
+            plan([], moves)
+        for absent, shown in ((base_absent, unlimited), (base_absent, ok(client.get(f"/api/days/{day}/plan"))), ([], everyone_in)):
+            for move in shown["optimized"]["moves"]:
+                plan(absent, None, keep=[move["worker_id"]])
+        asked("morning: everyone in, and one person kept in place")
 
         # --- Order and Safeguards -------------------------------------------------------------------
         for overtime in (0, 1, 2):

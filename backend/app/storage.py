@@ -127,7 +127,7 @@ class Store:
             _migrate(db)
 
     def get_day(self, line_id: str, day: date) -> DayRecord | None:
-        with self._connect() as db:
+        with self._reading() as db:
             return _load_day(db, line_id, day)
 
     def start_day(
@@ -229,7 +229,7 @@ class Store:
 
     def all_days(self, line_id: str) -> list[DayRecord]:
         """Every saved day of a line, oldest first: the history skill learning learns from."""
-        with self._connect() as db:
+        with self._reading() as db:
             dates = [row["day"] for row in db.execute("SELECT day FROM days WHERE line_id = ? ORDER BY day", (line_id,))]
             return [_require_day(db, line_id, date.fromisoformat(d)) for d in dates]
 
@@ -257,6 +257,22 @@ class Store:
             db.execute("DELETE FROM days WHERE line_id = ?", (line_id,))  # plans, hours and counts go with them
             db.execute("DELETE FROM orders WHERE line_id = ?", (line_id,))
             db.execute("DELETE FROM demo WHERE line_id = ?", (line_id,))
+
+    def contents(self) -> bytes:
+        """The whole database, as it would be in its file."""
+        with self._connect() as db:
+            return db.serialize()
+
+    def replace_with(self, contents: bytes) -> None:
+        """Swaps everything saved here for another database's contents, in one step: a page
+        loading meanwhile sees all of the old or all of the new. Only the demo uses it."""
+        source = sqlite3.connect(":memory:")
+        try:
+            source.deserialize(contents)
+            with self._connect() as db:
+                source.backup(db)
+        finally:
+            source.close()
 
     def demo_day(self, line_id: str) -> date | None:
         """The day the demo was last built for, or None if it never was."""
@@ -287,6 +303,15 @@ class Store:
             yield db
         finally:
             db.close()
+
+    @contextmanager
+    def _reading(self) -> Iterator[sqlite3.Connection]:
+        """Several reads that all see the same moment. Without it, a day can be in the list
+        and then gone by the next read, because someone deleted it in between."""
+        with self._connect() as db:
+            db.execute("BEGIN")
+            yield db
+            db.execute("COMMIT")
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

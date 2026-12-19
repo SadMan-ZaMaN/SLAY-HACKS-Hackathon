@@ -190,7 +190,7 @@ export function HourReviewForm({ draft, position, style, plan, workerName, onSav
                 {row.operationId}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[15px] leading-snug font-medium">{op?.name ?? t.stepName(row.operationId)}</p>
+                <p className="text-[15px] leading-snug font-medium">{op?.name ?? t.stepName(row.operationId)}</p>
                 {workers.length > 0 && <p className="truncate text-[13px] text-muted">{joinNames(workers, lang)}</p>}
                 {(isFlagged || changed) && (
                   <p className="text-[13px] leading-snug">

@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path as FilePath
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
@@ -29,13 +29,14 @@ from app.line_math import Move, PlanMetrics, evaluate_plan, list_moves, validate
 from app.optimizer import BalanceResult, BalanceSettings, NoFeasiblePlan, SolverTimedOut, balance_line
 from app.quick_fix import supervisor_quick_fix
 from app.calibration import CalibrationReport, load_calibration
-from app.demo import SampleUnavailable, build_demo, open_demo, sample_photo
+from app.demo import SampleUnavailable, fill_demo, open_demo, sample_photo
 from app.safeguards import MAX_RECORDED_OVERTIME, ApiCheck, OrderReach, OvertimeYear, TodayCheck, api_check, overtime_year, today_check
 from app.sheet_layout import MAX_HOURS, hour_labels, layout_for
 from app.sheet_pdf import build_sheet_pdf
 from app.sheet_reader import SheetPhotoError, SheetReading, read_sheet_photo
 from app.skill_learning import Learning, LearningSummary, learn
 from app.storage import DayLocked, DayNotStarted, DayRecord, OrderRecord, Source, StepCount, Store, default_store, demo_mode
+from app.visitors import VISITOR_ID, visitor_store
 from app.work_calendar import MAX_OVERTIME_HOURS
 
 limit_threads()
@@ -135,8 +136,14 @@ class OrderRequest(BaseModel):
         return self
 
 
-def get_store() -> Store:
-    """The database, handed to each endpoint that needs it. Tests swap in a temporary one."""
+def get_store(
+    x_demo_visitor: Annotated[str | None, Header(include_in_schema=False)] = None,
+    x_demo_day: Annotated[date | None, Header(include_in_schema=False)] = None,
+) -> Store:
+    """The database, handed to each endpoint that needs it. Tests swap in a temporary one.
+    On the demo, each visitor has their own (visitors.py); elsewhere the headers mean nothing."""
+    if demo_mode() and x_demo_visitor and x_demo_day and VISITOR_ID.fullmatch(x_demo_visitor):
+        return visitor_store(x_demo_visitor, x_demo_day)
     return default_store()
 
 
@@ -166,7 +173,7 @@ class PlanResponse(BaseModel):
     kept: list[str] = Field(default_factory=list, description="Workers kept in place at the supervisor's request (present ones only).")
     if_nobody_kept: WithoutKeeping | None = Field(
         default=None,
-        description="The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept.",
+        description="The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept, or if the server had too little time to know.",
     )
 
 
@@ -205,6 +212,8 @@ def make_plan(request: PlanRequest, store: StoreDep) -> PlanResponse:
 
     try:
         optimized = balance_line(style, line, absent, settings=BalanceSettings(max_moves=request.max_moves, keep=sorted(keep)))
+    except SolverTimedOut as error:  # not the same as "can't be done", so it mustn't say so
+        raise HTTPException(status_code=503, detail="The server ran out of time before it found a plan. Try again in a moment.") from error
     except NoFeasiblePlan as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return compare_plans(style, line, absent, optimized, learning.summary, keep, request.max_moves)
@@ -225,7 +234,9 @@ def compare_plans(
     if keep:  # what the supervisor's choice costs: the same question with nobody kept
         try:
             free = balance_line(style, line, absent, settings=BalanceSettings(max_moves=max_moves))
-            if_nobody_kept = WithoutKeeping(output_per_hour=free.metrics.output_per_hour, moves=len(free.moves))
+            # If either search was cut short, the gap between them is the server's doing, not the supervisor's.
+            if not (optimized.rushed or free.rushed):
+                if_nobody_kept = WithoutKeeping(output_per_hour=free.metrics.output_per_hour, moves=len(free.moves))
         except NoFeasiblePlan:
             pass  # the cost just isn't shown
     return PlanResponse(
@@ -554,7 +565,7 @@ def open_demo_day(store: StoreDep, day: TodayDate) -> DemoState:
     Outside demo mode, nothing happens. The screens call this before anything else."""
     if not demo_mode():
         return DemoState(enabled=False, day=None, built=False)
-    built = open_demo(store, day)
+    built = open_demo(store, day)  # a first visit: get_store has just made the visitor's copy, so there's nothing left to do
     return DemoState(enabled=True, day=day, built=built)
 
 
@@ -563,7 +574,7 @@ def reset_demo(store: StoreDep, day: TodayDate) -> DemoState:
     """Build the demo again for today, forgetting everything saved since it was built. Only in demo mode."""
     if not demo_mode():
         raise HTTPException(status_code=404, detail="This isn't the demo, so there's nothing to reset.")
-    build_demo(store, day)
+    fill_demo(store, day)
     return DemoState(enabled=True, day=day, built=True)
 
 

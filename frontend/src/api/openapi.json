@@ -696,6 +696,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       },
@@ -1221,6 +1231,12 @@
           "solve_seconds": {
             "type": "number",
             "title": "Solve Seconds"
+          },
+          "rushed": {
+            "type": "boolean",
+            "title": "Rushed",
+            "description": "The server is too small to finish in time, so a much better plan may exist: don't draw conclusions from this one's output.",
+            "default": false
           }
         },
         "type": "object",
@@ -1438,6 +1454,7 @@
                   "unusual",
                   "no_numbers",
                   "on_target",
+                  "near_target",
                   "no_change_possible",
                   "balanced",
                   "nothing_counted"
@@ -3005,7 +3022,7 @@
                 "type": "null"
               }
             ],
-            "description": "The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept."
+            "description": "The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept, or if the server had too little time to know."
           }
         },
         "type": "object",

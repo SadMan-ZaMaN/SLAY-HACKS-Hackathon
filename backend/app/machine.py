@@ -11,8 +11,14 @@ See chronicle/05-concepts/details/10-deployment-concepts.md.
 from __future__ import annotations
 
 import os
+import threading
 
 import cv2
+
+
+# Drawing a sample photo and reading a photo each hold pictures of about 100 MB. On a server with 512 MB
+# only one may run at a time, so both take this lock, and a second visitor waits a few seconds.
+ONE_PICTURE = threading.Lock()
 
 
 def cpus() -> int | None:

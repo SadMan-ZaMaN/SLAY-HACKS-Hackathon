@@ -19,7 +19,9 @@ import type {
   StartDayRequest,
   Style,
 } from "./types";
+import { localIsoDate } from "../lib/format";
 import { currentLang, type Lang } from "../lib/i18n";
+import { visitorId } from "../lib/visitor";
 
 /**
  * What went wrong, so a screen can say something a supervisor can act on:
@@ -83,7 +85,12 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 
   let response: Response;
   try {
-    response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init, signal: controller.signal });
+    response = await fetch(path, {
+      ...init,
+      // The last two matter only to the public demo, which keeps a separate copy for each visitor.
+      headers: { "Content-Type": "application/json", "X-Demo-Visitor": visitorId(), "X-Demo-Day": localIsoDate(), ...init?.headers },
+      signal: controller.signal,
+    });
   } catch {
     if (timedOut) throw new ApiError(0, words.timeout, "timeout");
     if (caller?.aborted) throw new DOMException("The request was cancelled.", "AbortError"); // the screen moved on: not an error

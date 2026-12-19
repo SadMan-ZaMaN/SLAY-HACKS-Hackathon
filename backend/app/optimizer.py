@@ -90,6 +90,10 @@ class BalanceResult(BaseModel):
     moves: list[Move]
     status: str  # "optimal" if the solver proved it's the best, "feasible" if it ran out of time first, "saved" if read back from the day
     solve_seconds: float
+    rushed: bool = Field(
+        default=False,
+        description="The server is too small to finish in time, so a much better plan may exist: don't draw conclusions from this one's output.",
+    )
 
 
 class NoFeasiblePlan(Exception):
@@ -294,4 +298,6 @@ def solve_line(
         moves=list_moves(line, base, plan, absent),
         status="optimal" if all(s == cp_model.OPTIMAL for s in statuses) else "feasible",
         solve_seconds=round(time.perf_counter() - started, 2),
+        # On a full-size computer "feasible" is still at or near the best. With the threads limited it can be far off.
+        rushed=cpus() is not None and any(s != cp_model.OPTIMAL for s in statuses),
     )

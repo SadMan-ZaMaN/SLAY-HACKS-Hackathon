@@ -14,6 +14,8 @@ Opening it on a new day builds the demo for that day:
 - A sample photo of today's sheet after the next hour, for trying the reader without
   printing and filling one (sample_photo).
 
+Each visitor gets their own copy of all this (visitors.py), so nobody sees or resets another's.
+
 Everything comes from app/data/demo.json, made by scripts/make_demo.py, where days are
 counted in working days before today. Building the demo replays it into the store
 through the same steps the screens use, with each day's promise worked out from the
@@ -23,8 +25,11 @@ speeds learned before it, so the demo is what the app would have saved.
 from __future__ import annotations
 
 import random
+import tempfile
 import threading
+from collections import OrderedDict
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -33,6 +38,7 @@ from app.data_loader import load_line, load_style
 from app.domain import Line, LinePlan, Style
 from app.hour_review import plan_in_force
 from app.line_math import evaluate_plan, operation_capacities
+from app.machine import ONE_PICTURE
 from app.sheet_drawing import photograph, render, sample_digits, write_numbers
 from app.sheet_layout import FIRST_HOUR, LUNCH_AFTER, layout_for
 from app.sheet_pdf import build_sheet_pdf
@@ -123,6 +129,7 @@ def hour_ended(day: date, hour: int) -> datetime:
 
 _building = threading.Lock()  # one build at a time: a reset and an open can't interleave their writes
 _opening = threading.Lock()
+_templating = threading.Lock()
 
 
 def build_demo(store: Store, today: date, demo: Demo | None = None) -> None:
@@ -162,8 +169,28 @@ def build_demo(store: Store, today: date, demo: Demo | None = None) -> None:
         store.mark_demo(line.id, today)
 
 
+def demo_contents(today: date) -> bytes:
+    """A database holding just the demo for `today`. Building it takes seconds on a small server, so it's built
+    once a day, and every visitor's copy and every reset is a copy of it."""
+    with _templating:  # two visitors at once: the second waits for the first's, instead of building it too
+        return _demo_contents(today)
+
+
+@lru_cache(maxsize=4)  # at any moment the world has at most three dates
+def _demo_contents(today: date) -> bytes:
+    with tempfile.TemporaryDirectory() as folder:
+        template = Store(Path(folder) / "demo.db")
+        build_demo(template, today)
+        return template.contents()
+
+
+def fill_demo(store: Store, today: date) -> None:
+    """Forgets everything in the store and puts the demo for `today` in its place, in one step."""
+    store.replace_with(demo_contents(today))
+
+
 def open_demo(store: Store, today: date) -> bool:
-    """Builds the demo for `today` unless it already is. True if it was built now.
+    """Fills the store with the demo for `today` unless it already has it. True if it was filled now.
 
     Two phones opening it at once: the second waits for the first, then finds it built."""
     line_id = load_line().id
@@ -172,7 +199,7 @@ def open_demo(store: Store, today: date) -> bool:
     with _opening:
         if store.demo_day(line_id) == today:
             return False
-        build_demo(store, today)
+        fill_demo(store, today)
         return True
 
 
@@ -215,6 +242,22 @@ def sample_photo(store: Store, today: date, demo: Demo | None = None) -> tuple[b
     values = {(row_of[c.operation_id], h.hour): c.pieces for h in day.hours for c in h.counts if h.hour < len(layout.hours)}
     values |= {(row_of[c.operation_id], hour): c.pieces for c in sample_hour(style, line, demo, day, hour)}
 
-    blank = render(build_sheet_pdf(style, line, day.plans[0].plan, today))
-    written = write_numbers(blank, layout, values, sample_digits(), seed=SAMPLE_SEED + hour)
-    return photograph(written, seed=SAMPLE_SEED + hour), hour
+    # Most visitors ask for the very same photo, so the last few are kept. The lock comes first: of two
+    # visitors at once, one draws it and the other finds it ready. Drawing both together once took more
+    # memory than the free server has.
+    question = (today, hour, day.plans[0].plan.model_dump_json(), tuple(sorted(values.items())))
+    with ONE_PICTURE:
+        if question in _photos:
+            _photos.move_to_end(question)
+            return _photos[question], hour
+        blank = render(build_sheet_pdf(style, line, day.plans[0].plan, today))
+        written = write_numbers(blank, layout, values, sample_digits(), seed=SAMPLE_SEED + hour)
+        photo = photograph(written, seed=SAMPLE_SEED + hour)
+        _photos[question] = photo
+        if len(_photos) > KEPT_PHOTOS:
+            _photos.popitem(last=False)
+        return photo, hour
+
+
+KEPT_PHOTOS = 6
+_photos: OrderedDict[tuple, bytes] = OrderedDict()  # the latest sample photos, oldest first

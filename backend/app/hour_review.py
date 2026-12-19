@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, Field
 
+from app.machine import ONE_PICTURE
 from app.digit_model import DigitModel
 from app.sheet_layout import SheetLayout, SheetRow
 from app.sheet_reader import px, read_straightened, straighten_photo
@@ -104,6 +105,11 @@ def boxes_picture(page: np.ndarray, row: SheetRow, hour: int, offset: np.ndarray
 
 def review_photo(data: bytes, layout: SheetLayout, model: DigitModel, day: DayRecord) -> PhotoReview:
     """Read a sheet photo for a started day and prepare its new hours for checking."""
+    with ONE_PICTURE:
+        return _review_photo(data, layout, model, day)
+
+
+def _review_photo(data: bytes, layout: SheetLayout, model: DigitModel, day: DayRecord) -> PhotoReview:
     started = time.perf_counter()
     sheet = straighten_photo(data, layout)
     cells = read_straightened(sheet, layout, model)

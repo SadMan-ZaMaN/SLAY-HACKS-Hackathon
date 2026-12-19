@@ -68,7 +68,7 @@ class Suggestion(BaseModel):
     expected_after: float = Field(description="Shirts an hour at the speeds seen this hour, with the change.")
 
 
-NoSuggestion = Literal["last_hour", "already_changed", "unusual", "no_numbers", "on_target", "no_change_possible", "balanced", "nothing_counted"]
+NoSuggestion = Literal["last_hour", "already_changed", "unusual", "no_numbers", "on_target", "near_target", "no_change_possible", "balanced", "nothing_counted"]
 
 # Why there is no suggestion, in English. The screens show their own words for each reason, in English or Bangla.
 NO_SUGGESTION_TEXT: dict[str, str] = {
@@ -77,6 +77,7 @@ NO_SUGGESTION_TEXT: dict[str, str] = {
     "unusual": "{label} was marked unusual, so no change is suggested from it. The next normal hour will show where the line stands.",
     "no_numbers": "The hour has no numbers to go on.",
     "on_target": "The line made its target. No change needed.",
+    "near_target": "The line came close to its target. No change needed.",
     "no_change_possible": "No single change can be made with the people present.",
     "balanced": "No single change would help much. The line is as balanced as one move can make it.",
     "nothing_counted": "Nothing counted yet. Save {first} first.",
@@ -162,7 +163,9 @@ def suggest(style: Style, line: Line, day: DayRecord, latest: HourAnalysis) -> t
         return None, "no_numbers"
     bottleneck = next(s for s in latest.steps if s.operation_id == latest.bottleneck_operation_id)
     if bottleneck.made is not None and bottleneck.made >= latest.target * ON_TARGET:
-        return None, "on_target"
+        # The slowest step kept up, but a few pieces can still be short at the end of the line: don't call that made.
+        made_it = latest.finished is not None and latest.finished >= latest.target * ON_TARGET
+        return None, "on_target" if made_it else "near_target"
 
     base = plan_in_force(day, next_hour).plan
     seen = line_as_seen(style, line, plan_in_force(day, latest.hour).plan, latest)

@@ -53,8 +53,8 @@ export function Shell({ path, demo, onResetDemo, children }: Props) {
   const lang = useLang();
   const t = useText(TEXT);
   const [guideHidden, setGuideHidden] = useGuideHidden();
-  const currentPage = Math.max(0, PATHS.findIndex((p) => p === path)); // an unknown path shows the morning plan
-  const pageLabel = t.pages[currentPage]?.label;
+  const currentPage = Math.max(0, PATHS.findIndex((p) => p === path)); // on an unknown address the demo guide starts at step 1
+  const pageLabel = PATHS.some((p) => p === path) ? t.pages[currentPage]?.label : undefined;
 
   // The tab and the browser history name the page, not just the app
   useEffect(() => {
@@ -85,7 +85,7 @@ export function Shell({ path, demo, onResetDemo, children }: Props) {
           <nav aria-label={lang === "bn" ? "প্রধান" : "Main"} className="flex h-full gap-4 text-sm sm:gap-6">
             {PATHS.map((pagePath, i) => {
               const page = t.pages[i];
-              const current = pagePath === path || (pagePath === "/" && !PATHS.some((p) => p === path));
+              const current = pagePath === path;
               return (
                 <Link
                   key={pagePath}

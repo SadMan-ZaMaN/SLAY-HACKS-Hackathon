@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, Field
 
+from app.machine import ONE_PICTURE
 from app.digit_model import DigitModel
 from app.sheet_layout import MARKER_DICTIONARY, Rect, SheetLayout
 
@@ -369,8 +370,9 @@ def read_straightened(sheet: Straightened, layout: SheetLayout, model: DigitMode
 
 def read_sheet_photo(data: bytes, layout: SheetLayout, model: DigitModel) -> SheetReading:
     started = time.perf_counter()
-    sheet = straighten_photo(data, layout)
-    cells = read_straightened(sheet, layout, model)
+    with ONE_PICTURE:
+        sheet = straighten_photo(data, layout)
+        cells = read_straightened(sheet, layout, model)
     return SheetReading(
         layout_version=layout.version,
         markers_found=list(sheet.markers_found),

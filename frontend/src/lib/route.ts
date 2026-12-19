@@ -17,7 +17,7 @@ function subscribe(listener: () => void) {
 }
 
 export function usePath(): string {
-  return useSyncExternalStore(subscribe, () => window.location.pathname);
+  return useSyncExternalStore(subscribe, () => window.location.pathname.replace(/(.)\/+$/, "$1")); // /hour/ is /hour
 }
 
 export function navigate(path: string) {

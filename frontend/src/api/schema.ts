@@ -533,6 +533,12 @@ export interface components {
             status: string;
             /** Solve Seconds */
             solve_seconds: number;
+            /**
+             * Rushed
+             * @description The server is too small to finish in time, so a much better plan may exist: don't draw conclusions from this one's output.
+             * @default false
+             */
+            rushed: boolean;
         };
         /** CalibrationReport */
         CalibrationReport: {
@@ -634,7 +640,7 @@ export interface components {
              * No Suggestion Reason
              * @description The same reason as a code, so a screen can say it in its own language.
              */
-            no_suggestion_reason: ("last_hour" | "already_changed" | "unusual" | "no_numbers" | "on_target" | "no_change_possible" | "balanced" | "nothing_counted") | null;
+            no_suggestion_reason: ("last_hour" | "already_changed" | "unusual" | "no_numbers" | "on_target" | "near_target" | "no_change_possible" | "balanced" | "nothing_counted") | null;
         };
         /** DayRecord */
         DayRecord: {
@@ -1481,7 +1487,7 @@ export interface components {
              * @description Workers kept in place at the supervisor's request (present ones only).
              */
             kept?: string[];
-            /** @description The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept. */
+            /** @description The best plan with the same move limit if nobody were kept: keeping people can cost output, moves or both. null if nobody is kept, or if the server had too little time to know. */
             if_nobody_kept?: components["schemas"]["WithoutKeeping"] | null;
         };
         /** ReliabilityBin */
@@ -2323,6 +2329,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderRecord"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

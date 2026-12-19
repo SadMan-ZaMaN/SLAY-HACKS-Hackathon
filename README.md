@@ -4,7 +4,7 @@
 
 No sensors, no paid software, no API keys. *Sathi* (সাথী) is Bangla for companion.
 
-**[Try the live demo](https://linesathi.onrender.com)**: no login, and a short guide walks you through it. It runs on a free server that sleeps when nobody is using it, so the first page can take about half a minute to open.
+**[Try the live demo](https://linesathi.onrender.com)**: no login, and a short guide walks you through it. Every visitor gets their own copy, so try anything. It runs on a free server that sleeps when nobody is using it, so the first page can take about half a minute to open.
 
 | Plan the morning | Check the photo | Find the slow step | Forecast the order |
 |---|---|---|---|
@@ -110,7 +110,7 @@ One server does everything: FastAPI also serves the built web app. The network i
 - It handles one line and one style at a time, and has no user accounts.
 - The sheet reader knows English digits only. The Order and Safeguards screens are in English only.
 - The forecast assumes each day's luck is independent. When good and bad days come in runs, it is too confident: orders it gave about an 85% chance shipped 74–78% of the time ([same file](backend/app/data/calibration.json)).
-- The live demo has a tenth of a processor. The plans its guide leads to are worked out ahead of time; an unusual set of absences is solved on the spot, which takes longer and can give a weaker plan than on a laptop.
+- The live demo has a tenth of a processor. The plans its guide leads to are worked out ahead of time; an unusual set of absences is solved on the spot, which takes longer and can give a weaker plan than on a laptop. The app says so when it happens.
 
 ## Run it yourself
 
@@ -138,7 +138,7 @@ Your own days are saved in `backend/linesathi.db`, and the demo's in `backend/de
 ### Tests
 
 ```sh
-npm test           # 295 backend tests, about 3 minutes
+npm test           # 311 backend tests, about 3 minutes
 npm run build      # type-checks and builds the web app
 ```
 
